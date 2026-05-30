@@ -14,7 +14,7 @@ Spinning up a web prototype carries a recurring tax: pick a port, wire a reverse
 
 ```bash
 cd ~/lobs/whatever
-lobs up                          # → https://whatever.lobs.local  (TLS, behind your SSO, secrets injected)
+lobs up                          # → https://whatever.lobs.test  (TLS, behind your SSO, secrets injected)
 
 lobs new dashboard --template next   # scaffold, already wired to the platform
 lobs publish demo                # → public at https://demo.lobs.dev, only you can log in
@@ -72,7 +72,7 @@ secrets = ["openai", "stripe"] # secret scopes injected as env at start
 
 ```
    private              tailnet                public
- *.lobs.local        *.lobs.ts.net          *.lobs.dev
+ *.lobs.test        *.lobs.ts.net          *.lobs.dev
  (dnsmasq +          (MagicDNS +            (Cloudflare DNS,
   mkcert)             Tailscale cert)        TLS at CF edge)
       │                   │                       │
@@ -115,8 +115,8 @@ You never check a password yourself. You delegate to an identity provider that a
 
 The painful infra is a one-time `lobs init` / `lobs doctor`:
 
-- dnsmasq + `/etc/resolver/lobs.local` (wildcard `*.lobs.local` → 127.0.0.1)
-- `mkcert -install` + a `*.lobs.local` wildcard cert
+- dnsmasq + `/etc/resolver/lobs.test` (wildcard `*.lobs.test` → 127.0.0.1)
+- `mkcert -install` + a `*.lobs.test` wildcard cert
 - `tailscale up` (for tailnet reach)
 - a domain (`lobs.dev`) + Cloudflare account + `cloudflared login` + named tunnel (for public reach)
 - **one** Google OAuth client, brokered to all subdomains via oauth2-proxy
@@ -128,7 +128,7 @@ After that, a new site is one `lobs up` and at most one word of `reach`/`access`
 
 All four pains land in v0, sequenced on a working spine:
 
-1. **Spine** — `lobs` ↔ `lobsd`, registry, autodetect, supervisor, embedded Caddy → **private reach** end-to-end (`cd && lobs up → https://name.lobs.local`).
+1. **Spine** — `lobs` ↔ `lobsd`, registry, autodetect, supervisor, embedded Caddy → **private reach** end-to-end (`cd && lobs up → https://name.lobs.test`).
 2. **Secrets** — SOPS+age resolution and env injection in the supervisor.
 3. **Auth** — oauth2-proxy + Google OIDC forward-auth + the access model (`me`/`allowlist`/`service-token`/`reauth`).
 4. **Reach** — add `tailnet` (Tailscale), then `public` (cloudflared).
