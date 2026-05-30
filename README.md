@@ -34,7 +34,7 @@ There aren't three hosting stacks — there's **one control plane**, and every a
 
 | reach | name | DNS | cert | exposure |
 |---|---|---|---|---|
-| `private` | `name.lobs.local` | dnsmasq → 127.0.0.1 | mkcert | Caddy loopback listener |
+| `private` | `name.lobs.test` | dnsmasq → 127.0.0.1 | mkcert | Caddy loopback listener |
 | `tailnet` | `name.lobs.ts.net` | Tailscale MagicDNS | `tailscale cert` | Caddy on the tailnet |
 | `public` | `name.lobs.dev` | Cloudflare | TLS at CF edge | `cloudflared` tunnel → Caddy |
 
