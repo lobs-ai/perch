@@ -20,6 +20,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/rafe/perch/internal/authz"
+	"github.com/rafe/perch/internal/tailnet"
 	"github.com/rafe/perch/internal/token"
 )
 
@@ -78,9 +79,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	if tok := bearerToken(r); tok != "" {
 		req.BearerValid = h.tokenValid(tok)
 	}
-	// Only pay for a forward-auth subrequest when the decision might depend on
-	// it (not already settled by a token or loopback owner-trust).
-	if h.AuthBase != "" && !settledWithoutOIDC(req) {
+	// Establish identity. Tailnet reach resolves the Tailscale user via whois
+	// (no OIDC); other reaches forward-auth to oauth2-proxy. Either is skipped
+	// when a valid token already settles the request.
+	switch {
+	case req.BearerValid:
+		// already settled
+	case h.Reach == "tailnet":
+		if id, err := tailnet.Whois(r.RemoteAddr); err == nil {
+			req.Authenticated = true
+			req.VerifiedEmail = id.LoginName
+			req.VerifiedName = id.DisplayName
+			req.VerifiedVia = authz.ViaTailnet
+		}
+	case h.AuthBase != "" && !settledWithoutOIDC(req):
 		if email, user, name, ok := h.forwardAuth(r); ok {
 			req.Authenticated = true
 			req.VerifiedEmail = email

@@ -228,9 +228,87 @@ func (c *Control) List() ([]api.App, error) {
 		return nil, err
 	}
 	for i := range apps {
-		apps[i].URL = config.URLFor(apps[i].Name, apps[i].Reach)
+		apps[i].URL = c.urlFor(apps[i].Name, apps[i].Reach)
 	}
 	return apps, nil
+}
+
+// urlFor builds an app's primary URL, using the live tailnet suffix for tailnet
+// reach (config.URLFor only knows the generic ts.net placeholder).
+func (c *Control) urlFor(name, reach string) string {
+	if reach == "tailnet" && c.opts.TailnetSuffix != "" {
+		return "https://" + name + "." + c.opts.TailnetSuffix
+	}
+	return config.URLFor(name, reach)
+}
+
+// PatchPolicy applies a policy change (reach/access/allow/reauth) to an app,
+// re-validates, persists, and recompiles. Backs publish/share/private.
+func (c *Control) PatchPolicy(name string, p api.PolicyPatch) (api.App, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	app, err := c.reg.Get(name)
+	if err != nil {
+		return api.App{}, err
+	}
+	if p.Reach != nil {
+		app.Reach = *p.Reach
+	}
+	if p.Access != nil {
+		app.Access = *p.Access
+	}
+	if p.Reauth != nil {
+		app.Reauth = *p.Reauth
+	}
+	if p.Allow != nil {
+		app.Allow = p.Allow
+	}
+	for _, e := range p.AddAllow {
+		if !contains(app.Allow, e) {
+			app.Allow = append(app.Allow, e)
+		}
+	}
+	if len(p.DelAllow) > 0 {
+		app.Allow = without(app.Allow, p.DelAllow)
+	}
+	// An emptied access re-derives from the (possibly new) reach; open is never
+	// inferred (policy.DeriveAccess enforces that).
+	if app.Access == "" {
+		app.Access = policy.DeriveAccess(app.Reach)
+	}
+	pol := policy.Policy{
+		Name: app.Name, Reach: app.Reach, Access: app.Access,
+		Allow: app.Allow, Reauth: app.Reauth,
+	}
+	if err := policy.Validate(pol); err != nil {
+		return api.App{}, err
+	}
+	if err := c.reg.UpdatePolicy(app); err != nil {
+		return api.App{}, err
+	}
+	if err := c.recompile(); err != nil {
+		c.log.Warn("recompile after policy patch failed", "app", name, "err", err)
+	}
+	return c.get(name)
+}
+
+func contains(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
+}
+
+func without(xs, drop []string) []string {
+	var out []string
+	for _, x := range xs {
+		if !contains(drop, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func (c *Control) Get(name string) (api.App, error) {
@@ -245,7 +323,7 @@ func (c *Control) get(name string) (api.App, error) {
 	if err != nil {
 		return api.App{}, err
 	}
-	a.URL = config.URLFor(a.Name, a.Reach)
+	a.URL = c.urlFor(a.Name, a.Reach)
 	return a, nil
 }
 
@@ -288,7 +366,7 @@ func (c *Control) appsForCompile() ([]api.App, error) {
 		return nil, err
 	}
 	for i := range apps {
-		apps[i].URL = config.URLFor(apps[i].Name, apps[i].Reach)
+		apps[i].URL = c.urlFor(apps[i].Name, apps[i].Reach)
 		toks, err := c.reg.ListTokens(apps[i].Name)
 		if err != nil {
 			return nil, err

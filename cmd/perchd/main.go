@@ -31,6 +31,7 @@ import (
 	"github.com/rafe/perch/internal/registry"
 	"github.com/rafe/perch/internal/secrets"
 	"github.com/rafe/perch/internal/supervisor"
+	"github.com/rafe/perch/internal/tailnet"
 )
 
 var version = "0.1.0-dev"
@@ -91,6 +92,13 @@ func run() error {
 		OwnerEmail: os.Getenv("PERCH_OWNER"),
 		AuthBase:   authBase,
 	}
+	// If tailscaled is up, learn the MagicDNS suffix so tailnet apps route to
+	// name.<suffix>. Absent/down → tailnet apps stay unrouted (private still works).
+	if st, terr := tailnet.GetStatus(); terr == nil && st.Up {
+		compileOpts.TailnetSuffix = st.Suffix
+		log.Info("tailnet up", "suffix", st.Suffix, "self", st.SelfDNS)
+	}
+
 	// Load the mkcert wildcard only if `perch doctor` has provisioned it; the
 	// compiler serves a bootstrap notice until then.
 	if fileExists(config.WildcardCertPath()) && fileExists(config.WildcardKeyPath()) {

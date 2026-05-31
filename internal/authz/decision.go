@@ -39,6 +39,7 @@ func (d Decision) String() string {
 const (
 	ViaLoopback = "loopback"
 	ViaOIDC     = "oidc"
+	ViaTailnet  = "tailnet"
 	ViaToken    = "token"
 	ViaOpen     = "open"
 )
@@ -67,10 +68,11 @@ type Request struct {
 	// Auth inputs (already verified by the caller).
 	OIDCConfigured bool   // an oauth2-proxy base URL is available
 	BearerValid    bool   // a presented bearer matched a live token hash
-	Authenticated  bool   // oauth2-proxy confirmed a session
-	VerifiedEmail  string // verified email from oauth2-proxy ("" if none)
+	Authenticated  bool   // identity confirmed (oauth2-proxy session or tailnet whois)
+	VerifiedEmail  string // verified email ("" if none)
 	VerifiedUser   string // preferred username, if any
 	VerifiedName   string // display name, if any
+	VerifiedVia    string // how it was verified: ViaOIDC (default) or ViaTailnet
 }
 
 // Decide returns the access decision and, when Allow, the identity to inject.
@@ -90,7 +92,7 @@ func Decide(r Request) (Decision, Identity) {
 
 	if r.Access == "open" {
 		if r.Authenticated {
-			return Allow, oidcIdentity(r)
+			return Allow, verifiedIdentity(r)
 		}
 		return Allow, Identity{Via: ViaOpen}
 	}
@@ -115,45 +117,53 @@ func Decide(r Request) (Decision, Identity) {
 		}
 	}
 
-	// Everything else needs OIDC. Without it configured there is no way to
-	// authenticate the caller (e.g. a non-loopback hit on a private app).
-	if !r.OIDCConfigured {
-		return Deny, Identity{}
-	}
+	// Everything else needs a verified identity. Tailnet reach supplies one via
+	// whois (Authenticated already true, no OIDC); other reaches authenticate
+	// through OIDC. An unauthenticated caller is challenged when OIDC is
+	// available, else denied (e.g. a non-loopback hit on a private app).
 	if !r.Authenticated {
-		return Challenge, Identity{}
+		if r.OIDCConfigured {
+			return Challenge, Identity{}
+		}
+		return Deny, Identity{}
 	}
 
 	switch r.Access {
 	case "me":
 		if eqFold(r.VerifiedEmail, r.Owner) {
-			return Allow, oidcIdentity(r)
+			return Allow, verifiedIdentity(r)
 		}
 		return Deny, Identity{}
 	case "allowlist":
 		if containsFold(r.Allow, r.VerifiedEmail) {
-			return Allow, oidcIdentity(r)
+			return Allow, verifiedIdentity(r)
 		}
 		return Deny, Identity{}
 	case "tailnet":
-		// Tailnet identity resolution is M6; an OIDC-authenticated caller over a
-		// non-tailnet path still gets through here as a fallback.
-		return Allow, oidcIdentity(r)
+		// Any authenticated tailnet user is allowed; identity came from whois.
+		return Allow, verifiedIdentity(r)
 	default:
 		return Deny, Identity{}
 	}
 }
 
-func oidcIdentity(r Request) Identity {
+// verifiedIdentity builds the injected identity from the verified inputs,
+// stamping the via-marker for how it was established (OIDC by default, tailnet
+// when whois resolved it).
+func verifiedIdentity(r Request) Identity {
 	user := r.VerifiedUser
 	if user == "" {
 		user = localPart(r.VerifiedEmail)
+	}
+	via := r.VerifiedVia
+	if via == "" {
+		via = ViaOIDC
 	}
 	return Identity{
 		Email: r.VerifiedEmail,
 		User:  user,
 		Name:  r.VerifiedName,
-		Via:   ViaOIDC,
+		Via:   via,
 	}
 }
 

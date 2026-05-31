@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"github.com/rafe/perch/internal/api"
-	"github.com/rafe/perch/internal/config"
 	"github.com/rafe/perch/internal/registry"
 )
 
@@ -49,7 +48,7 @@ func (c *Control) startApp(name string) error {
 		return fmt.Errorf("cannot start %q: no supervisor configured", name)
 	}
 	// The child needs its own URL in the env contract.
-	app.URL = config.URLFor(app.Name, app.Reach)
+	app.URL = c.urlFor(app.Name, app.Reach)
 
 	env := map[string]string{}
 	if c.sec != nil {

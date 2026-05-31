@@ -137,6 +137,29 @@ func TestCompileSkipsNonPrivate(t *testing.T) {
 	}
 }
 
+func TestCompileTailnetRoute(t *testing.T) {
+	opts := testOpts()
+	opts.TailnetSuffix = "taild4b1e9.ts.net"
+	apps := []api.App{{Name: "tn", Reach: "tailnet", Access: "tailnet", Port: 7000}}
+	b, _ := Compile(apps, opts)
+	s := string(b)
+	if !strings.Contains(s, `"tn.taild4b1e9.ts.net"`) {
+		t.Fatalf("tailnet app should be host-matched on the real suffix:\n%s", s)
+	}
+	if !strings.Contains(s, `"reach": "tailnet"`) {
+		t.Fatal("authz handler should carry reach=tailnet (whois path)")
+	}
+}
+
+func TestCompileTailnetSkippedWhenDown(t *testing.T) {
+	// No suffix (tailscaled down) → tailnet apps are not routed.
+	apps := []api.App{{Name: "tn", Reach: "tailnet", Access: "tailnet", Port: 7000}}
+	b, _ := Compile(apps, testOpts()) // testOpts has no TailnetSuffix
+	if _, ok := decode(t, b)["apps"]; ok {
+		t.Fatalf("tailnet app must not route without a suffix:\n%s", b)
+	}
+}
+
 func TestCompileNoCertServesNotice(t *testing.T) {
 	opts := testOpts()
 	opts.WildcardCert, opts.WildcardKey = "", ""

@@ -6,9 +6,12 @@ import (
 	"github.com/rafe/perch/internal/api"
 )
 
-// reachPrivate is the only reach the M3 compiler routes; tailnet/public land in
-// M6/M7. Kept local so the pure compiler need not import internal/policy.
-const reachPrivate = "private"
+// Reaches the compiler routes today. Public (M7) arrives via the tunnel and is
+// not host-routed here. Kept local so the pure compiler need not import policy.
+const (
+	reachPrivate = "private"
+	reachTailnet = "tailnet"
+)
 
 // buildHTTP assembles the Caddy "http" and "tls" apps for the registered apps.
 // M3 implements the private reach (*.perch.test) end-to-end: one HTTPS server
@@ -18,13 +21,20 @@ const reachPrivate = "private"
 // Reaches other than private (tailnet, public) are added in M6/M7 and are
 // skipped here.
 func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, err error) {
-	private := make([]api.App, 0, len(apps))
+	// Route private apps always, and tailnet apps once the MagicDNS suffix is
+	// known (tailscaled up). Both terminate on the shared HTTPS server.
+	routable := make([]api.App, 0, len(apps))
 	for _, a := range apps {
-		if reachOf(a) == reachPrivate {
-			private = append(private, a)
+		switch reachOf(a) {
+		case reachPrivate:
+			routable = append(routable, a)
+		case reachTailnet:
+			if opts.TailnetSuffix != "" {
+				routable = append(routable, a)
+			}
 		}
 	}
-	if len(private) == 0 {
+	if len(routable) == 0 {
 		return nil, nil, nil
 	}
 
@@ -43,8 +53,8 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 		return httpApp, nil, nil
 	}
 
-	routes := make([]any, 0, len(private))
-	for _, a := range private {
+	routes := make([]any, 0, len(routable))
+	for _, a := range routable {
 		routes = append(routes, appRoute(a, opts))
 	}
 
@@ -82,7 +92,7 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 // X-Perch-* headers) followed by the upstream — file_server for static apps,
 // reverse_proxy to the loopback port for processes.
 func appRoute(a api.App, opts Options) map[string]any {
-	host := a.Name + "." + privateTLD(opts)
+	host := hostFor(a, opts)
 	handle := []any{authzHandler(a, opts)}
 
 	switch {
@@ -182,6 +192,14 @@ func privateTLD(opts Options) string {
 		return opts.PrivateTLD
 	}
 	return "perch.test"
+}
+
+// hostFor is the request host an app is matched on, by reach.
+func hostFor(a api.App, opts Options) string {
+	if reachOf(a) == reachTailnet && opts.TailnetSuffix != "" {
+		return a.Name + "." + opts.TailnetSuffix
+	}
+	return a.Name + "." + privateTLD(opts)
 }
 
 // reachOf returns an app's reach, defaulting to private when unset.

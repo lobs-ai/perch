@@ -17,6 +17,7 @@ func (d *Daemon) registerApps(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/apps/{name}", d.handleDeleteApp)
 	mux.HandleFunc("POST /v1/apps/{name}/{action}", d.handleAction)
 	mux.HandleFunc("GET /v1/apps/{name}/logs", d.handleLogs)
+	mux.HandleFunc("PATCH /v1/apps/{name}/policy", d.handlePatchPolicy)
 }
 
 func (d *Daemon) handleListApps(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +77,21 @@ func (d *Daemon) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := d.ctrl.Action(r.PathValue("name"), action)
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// handlePatchPolicy applies a policy change (PATCH /v1/apps/{name}/policy).
+func (d *Daemon) handlePatchPolicy(w http.ResponseWriter, r *http.Request) {
+	var patch api.PolicyPatch
+	if err := decodeJSON(r, &patch); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a, err := d.ctrl.PatchPolicy(r.PathValue("name"), patch)
 	if err != nil {
 		writeAppErr(w, err)
 		return

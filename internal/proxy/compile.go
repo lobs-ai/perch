@@ -21,6 +21,10 @@ type Options struct {
 	HTTPPort     int // default 80
 	HTTPSPort    int // default 443
 
+	// Tailnet reach (M6): the MagicDNS suffix, e.g. taild4b1e9.ts.net. Empty
+	// when tailscaled is down — tailnet apps are then left unrouted.
+	TailnetSuffix string
+
 	// Auth (M5): forward-auth target and the owner identity.
 	OwnerEmail string
 	AuthBase   string // oauth2-proxy base URL, e.g. http://127.0.0.1:4180

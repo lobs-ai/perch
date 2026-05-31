@@ -81,6 +81,37 @@ func TestTokenWorksOnMeApp(t *testing.T) {
 	}
 }
 
+func TestTailnetAccess(t *testing.T) {
+	// A resolved tailnet user (whois succeeded → Authenticated) is allowed, with
+	// via=tailnet, no OIDC.
+	r := Request{
+		Access: "tailnet", Reach: "tailnet",
+		Authenticated: true, VerifiedEmail: "peer@example.com", VerifiedVia: ViaTailnet,
+	}
+	if d, id := Decide(r); d != Allow || id.Via != ViaTailnet || id.Email != "peer@example.com" {
+		t.Fatalf("tailnet user should allow via tailnet, got %v %+v", d, id)
+	}
+	// A non-tailnet connection (whois failed → not authenticated, no OIDC) is denied.
+	r.Authenticated, r.VerifiedEmail = false, ""
+	if d, _ := Decide(r); d != Deny {
+		t.Fatalf("non-tailnet host should be denied, got %v", d)
+	}
+}
+
+func TestTailnetMeEnforcesOwner(t *testing.T) {
+	// access=me over tailnet uses the whois-verified email.
+	base := Request{Access: "me", Owner: owner, Reach: "tailnet", Authenticated: true, VerifiedVia: ViaTailnet}
+	r := base
+	r.VerifiedEmail = owner
+	if d, id := Decide(r); d != Allow || id.Via != ViaTailnet {
+		t.Fatalf("owner over tailnet should allow via tailnet, got %v %+v", d, id)
+	}
+	r.VerifiedEmail = "other@example.com"
+	if d, _ := Decide(r); d != Deny {
+		t.Fatalf("non-owner over tailnet should deny, got %v", d)
+	}
+}
+
 func TestOpenAccess(t *testing.T) {
 	d, id := Decide(Request{Access: "open", Reach: "public"})
 	if d != Allow || id.Via != ViaOpen {
