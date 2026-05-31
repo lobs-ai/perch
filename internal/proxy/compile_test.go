@@ -160,6 +160,23 @@ func TestCompileTailnetSkippedWhenDown(t *testing.T) {
 	}
 }
 
+func TestCompilePublicRoute(t *testing.T) {
+	// PublicDomain is set in testOpts via the default; ensure it's present.
+	opts := testOpts()
+	opts.PublicDomain = "perch.dev"
+	apps := []api.App{{Name: "shop", Reach: "public", Access: "me", Port: 8000}}
+	b, _ := Compile(apps, opts)
+	s := string(b)
+	if !strings.Contains(s, `"shop.perch.dev"`) {
+		t.Fatalf("public app should be host-matched on the public domain:\n%s", s)
+	}
+	// Default access=me with no AuthBase → the authz gate denies (safe behind
+	// login). The route still exists; the gate enforces.
+	if !strings.Contains(s, `"perch_authz"`) {
+		t.Fatal("public route must be authz-gated")
+	}
+}
+
 func TestCompileNoCertServesNotice(t *testing.T) {
 	opts := testOpts()
 	opts.WildcardCert, opts.WildcardKey = "", ""

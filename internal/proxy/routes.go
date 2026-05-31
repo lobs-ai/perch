@@ -6,11 +6,13 @@ import (
 	"github.com/rafe/perch/internal/api"
 )
 
-// Reaches the compiler routes today. Public (M7) arrives via the tunnel and is
-// not host-routed here. Kept local so the pure compiler need not import policy.
+// Reaches the compiler routes. Public arrives via the Cloudflare tunnel (TLS at
+// the edge) but is still host-routed and authz-gated here. Kept local so the
+// pure compiler need not import policy.
 const (
 	reachPrivate = "private"
 	reachTailnet = "tailnet"
+	reachPublic  = "public"
 )
 
 // buildHTTP assembles the Caddy "http" and "tls" apps for the registered apps.
@@ -21,8 +23,9 @@ const (
 // Reaches other than private (tailnet, public) are added in M6/M7 and are
 // skipped here.
 func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, err error) {
-	// Route private apps always, and tailnet apps once the MagicDNS suffix is
-	// known (tailscaled up). Both terminate on the shared HTTPS server.
+	// Route private apps always; tailnet apps once the MagicDNS suffix is known
+	// (tailscaled up); public apps once a public domain is configured (they reach
+	// Caddy via the Cloudflare tunnel). All terminate on the shared HTTPS server.
 	routable := make([]api.App, 0, len(apps))
 	for _, a := range apps {
 		switch reachOf(a) {
@@ -30,6 +33,10 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 			routable = append(routable, a)
 		case reachTailnet:
 			if opts.TailnetSuffix != "" {
+				routable = append(routable, a)
+			}
+		case reachPublic:
+			if opts.PublicDomain != "" {
 				routable = append(routable, a)
 			}
 		}
@@ -196,8 +203,15 @@ func privateTLD(opts Options) string {
 
 // hostFor is the request host an app is matched on, by reach.
 func hostFor(a api.App, opts Options) string {
-	if reachOf(a) == reachTailnet && opts.TailnetSuffix != "" {
-		return a.Name + "." + opts.TailnetSuffix
+	switch reachOf(a) {
+	case reachTailnet:
+		if opts.TailnetSuffix != "" {
+			return a.Name + "." + opts.TailnetSuffix
+		}
+	case reachPublic:
+		if opts.PublicDomain != "" {
+			return a.Name + "." + opts.PublicDomain
+		}
 	}
 	return a.Name + "." + privateTLD(opts)
 }

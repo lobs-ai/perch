@@ -24,9 +24,11 @@ type Config struct {
 	WildcardKey    string
 	HTTPSPort      int
 	CaddyStatus    string // proxy.Server.Status(), reported as-is
-	AuthHost       string // OIDC callback host, e.g. auth.perch.dev
-	OAuthConfigured bool  // the oauth secret scope has the Google credentials
-	OIDCLive       bool   // oauth2-proxy is currently supervised
+	AuthHost        string // OIDC callback host, e.g. auth.perch.dev
+	PublicDomain    string // e.g. perch.dev
+	OAuthConfigured bool   // the oauth secret scope has the Google credentials
+	OIDCLive        bool   // oauth2-proxy is currently supervised
+	TunnelConfigured bool  // the cloudflare scope has a connector token
 }
 
 // Run executes every check and returns the assembled report.
@@ -42,6 +44,8 @@ func Run(cfg Config) api.DoctorReport {
 		checkPrivilegedPorts(cfg),
 		checkOAuthProxy(),
 		checkOAuthClient(cfg),
+		checkCloudflared(),
+		checkTunnel(cfg),
 	}
 	return api.DoctorReport{Checks: checks}
 }
@@ -184,6 +188,29 @@ func checkOAuthClient(cfg Config) api.DoctorCheck {
 		Fix: "create ONE Google OAuth client (Authorized redirect URI https://" + host +
 			"/oauth2/callback), then store it: perch secrets set CLIENT_ID=… --scope oauth " +
 			"(also CLIENT_SECRET and COOKIE_SECRET=$(openssl rand -base64 32))"}
+}
+
+func checkCloudflared() api.DoctorCheck {
+	if _, err := exec.LookPath("cloudflared"); err != nil {
+		return api.DoctorCheck{Name: "cloudflared", OK: false,
+			Detail: "cloudflared not installed (needed for public reach)",
+			Fix:    "brew install cloudflared"}
+	}
+	return api.DoctorCheck{Name: "cloudflared", OK: true, Detail: "cloudflared installed"}
+}
+
+func checkTunnel(cfg Config) api.DoctorCheck {
+	if cfg.TunnelConfigured {
+		return api.DoctorCheck{Name: "cf-tunnel", OK: true, Detail: "cloudflare tunnel token configured"}
+	}
+	domain := cfg.PublicDomain
+	if domain == "" {
+		domain = "perch.dev"
+	}
+	return api.DoctorCheck{Name: "cf-tunnel", OK: false,
+		Detail: "public reach not configured (private/tailnet unaffected)",
+		Fix: "create a Cloudflare named tunnel for *." + domain + " → https://localhost (noTLSVerify), then: " +
+			"perch secrets set TUNNEL_TOKEN=… --scope cloudflare"}
 }
 
 // --- helpers ---------------------------------------------------------------

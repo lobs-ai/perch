@@ -25,6 +25,7 @@ import (
 	_ "github.com/rafe/perch/internal/proxy/authz"
 
 	"github.com/rafe/perch/internal/auth"
+	"github.com/rafe/perch/internal/cloudflare"
 	"github.com/rafe/perch/internal/config"
 	"github.com/rafe/perch/internal/daemon"
 	"github.com/rafe/perch/internal/proxy"
@@ -76,6 +77,19 @@ func run() error {
 		}
 	}
 	defer oauthProxy.Stop()
+
+	// Bring up the Cloudflare tunnel (public reach ingress) when the cloudflare
+	// scope holds a connector token and cloudflared is installed. TLS terminates
+	// at the CF edge; the tunnel forwards *.perch.dev to this Caddy.
+	cfTunnel := cloudflare.New(log)
+	if env, rerr := sec.Resolve([]string{cloudflare.Scope}); rerr == nil {
+		if tok := env[cloudflare.KeyTunnelToken]; tok != "" && cloudflare.Available() {
+			if err := cfTunnel.Start(tok); err != nil {
+				log.Warn("cloudflared did not start; public reach unavailable", "err", err)
+			}
+		}
+	}
+	defer cfTunnel.Stop()
 
 	// Compiler options are shared between the initial Caddy boot and every
 	// later recompile, so the base config (storage, ports, TLDs) stays stable.

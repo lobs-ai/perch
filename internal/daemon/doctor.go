@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/rafe/perch/internal/auth"
+	"github.com/rafe/perch/internal/cloudflare"
 	"github.com/rafe/perch/internal/config"
 	"github.com/rafe/perch/internal/doctor"
 )
@@ -24,9 +25,11 @@ func (d *Daemon) handleDoctor(w http.ResponseWriter, r *http.Request) {
 		WildcardKey:     d.ctrl.opts.WildcardKey,
 		HTTPSPort:       httpsPort,
 		CaddyStatus:     "down",
-		AuthHost:        config.AuthHost,
-		OAuthConfigured: d.oauthConfigured(),
-		OIDCLive:        d.ctrl.opts.AuthBase != "",
+		AuthHost:         config.AuthHost,
+		PublicDomain:     d.ctrl.opts.PublicDomain,
+		OAuthConfigured:  d.oauthConfigured(),
+		OIDCLive:         d.ctrl.opts.AuthBase != "",
+		TunnelConfigured: d.scopeHasKey(cloudflare.Scope, cloudflare.KeyTunnelToken),
 	}
 	if d.proxy != nil {
 		cfg.CaddyStatus = d.proxy.Status()
@@ -49,4 +52,18 @@ func (d *Daemon) oauthConfigured() bool {
 		}
 	}
 	return have[auth.KeyClientID] && have[auth.KeyClientSecret] && have[auth.KeyCookieSecret]
+}
+
+// scopeHasKey reports whether a secret scope contains a key (names-only check).
+func (d *Daemon) scopeHasKey(scope, key string) bool {
+	refs, err := d.ctrl.SecretsList()
+	if err != nil {
+		return false
+	}
+	for _, r := range refs {
+		if r.Scope == scope && r.Key == key {
+			return true
+		}
+	}
+	return false
 }
