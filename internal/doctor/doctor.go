@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rafe/perch/internal/api"
+	"github.com/rafe/perch/internal/config"
 )
 
 // Config carries what the checks need to know about this install.
@@ -46,8 +47,23 @@ func Run(cfg Config) api.DoctorReport {
 		checkOAuthClient(cfg),
 		checkCloudflared(),
 		checkTunnel(cfg),
+		checkAgeKey(),
 	}
 	return api.DoctorReport{Checks: checks}
+}
+
+func checkAgeKey() api.DoctorCheck {
+	p := config.AgeKeyPath()
+	info, err := os.Stat(p)
+	if err != nil {
+		return api.DoctorCheck{Name: "age-key", OK: true,
+			Detail: "secrets keystore not initialised yet (created on first secret)"}
+	}
+	if info.Mode().Perm() != 0o600 {
+		return api.DoctorCheck{Name: "age-key", OK: false,
+			Detail: "age key has loose permissions", Fix: "chmod 600 " + p}
+	}
+	return api.DoctorCheck{Name: "age-key", OK: true, Detail: "secrets key present (600)"}
 }
 
 func checkCaddy(cfg Config) api.DoctorCheck {

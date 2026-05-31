@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -207,6 +208,80 @@ func (c *Control) SecretDelete(scope, key string) error {
 	return c.sec.Delete(scope, key)
 }
 
+// Wake lazily starts an app on first request and returns its loopback port once
+// ready. Static apps return port 0 (Caddy serves them directly). Concurrent
+// callers that find it already starting just wait. Backs the activator.
+func (c *Control) Wake(name string) (int, error) {
+	a, err := c.reg.Get(name)
+	if err != nil {
+		return 0, err
+	}
+	if a.Static {
+		return 0, nil
+	}
+	if a.Status == registry.StatusReady && a.Port != 0 {
+		return a.Port, nil
+	}
+	if a.Status != registry.StatusStarting {
+		if _, err := c.Action(name, "up"); err != nil {
+			return 0, err
+		}
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		a, err := c.reg.Get(name)
+		if err != nil {
+			return 0, err
+		}
+		if a.Status == registry.StatusReady && a.Port != 0 {
+			return a.Port, nil
+		}
+		if a.Status == registry.StatusCrashed {
+			return 0, fmt.Errorf("app %q crashed on wake", name)
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return 0, fmt.Errorf("app %q did not become ready in time", name)
+}
+
+// IdleApps returns ready, non-static apps with no traffic since the cutoff that
+// also became ready before the cutoff (so a just-started app isn't reaped before
+// its first request). active is the set of hosts seen recently.
+func (c *Control) IdleApps(active map[string]bool, cutoff time.Time) []string {
+	apps, err := c.reg.List()
+	if err != nil {
+		return nil
+	}
+	var idle []string
+	for _, a := range apps {
+		if a.Static || a.Status != registry.StatusReady {
+			continue
+		}
+		if a.UpdatedAt.After(cutoff) {
+			continue // recently (re)started — give it a grace window
+		}
+		host := strings.TrimPrefix(c.urlFor(a.Name, a.Reach), "https://")
+		if !active[host] {
+			idle = append(idle, a.Name)
+		}
+	}
+	return idle
+}
+
+// Stop stops an app's process and marks it stopped (recompiling so its route
+// falls back to the activator). Exposed for the idle reaper.
+func (c *Control) Stop(name string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.stopApp(name); err != nil {
+		return err
+	}
+	if err := c.recompile(); err != nil {
+		c.log.Warn("recompile after idle stop failed", "app", name, "err", err)
+	}
+	return nil
+}
+
 // Logs returns a reader over an app's captured output. Static apps have none.
 func (c *Control) Logs(name string, follow bool) (io.ReadCloser, error) {
 	app, err := c.reg.Get(name)
@@ -254,6 +329,12 @@ func (c *Control) PatchPolicy(name string, p api.PolicyPatch) (api.App, error) {
 	if p.Reach != nil {
 		app.Reach = *p.Reach
 	}
+	if p.Bindings != nil {
+		app.Bindings = p.Bindings
+		if len(app.Bindings) > 0 {
+			app.Reach = app.Bindings[0] // primary = first binding
+		}
+	}
 	if p.Access != nil {
 		app.Access = *p.Access
 	}
@@ -277,7 +358,7 @@ func (c *Control) PatchPolicy(name string, p api.PolicyPatch) (api.App, error) {
 		app.Access = policy.DeriveAccess(app.Reach)
 	}
 	pol := policy.Policy{
-		Name: app.Name, Reach: app.Reach, Access: app.Access,
+		Name: app.Name, Reach: app.Reach, Bindings: app.Bindings, Access: app.Access,
 		Allow: app.Allow, Reauth: app.Reauth,
 	}
 	if err := policy.Validate(pol); err != nil {
@@ -464,6 +545,7 @@ func appFromPolicy(p policy.Policy, dir string) api.App {
 		Name:      p.Name,
 		Dir:       dir,
 		Reach:     p.Reach,
+		Bindings:  p.Bindings,
 		Access:    p.Access,
 		Allow:     p.Allow,
 		Reauth:    p.Reauth,

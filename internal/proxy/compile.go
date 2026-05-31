@@ -36,6 +36,11 @@ type Options struct {
 	// and the file Caddy writes JSON access logs to (for the metrics tailer).
 	DashboardPort int
 	AccessLogPath string
+
+	// Lazy start (M10): the in-process activator's loopback port. Stopped apps
+	// route here so the first request wakes them; 0 disables lazy start (stopped
+	// apps then show a notice instead).
+	ActivatorPort int
 }
 
 // accessLogger is the Caddy logger name the perch server's access logs flow to.

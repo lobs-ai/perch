@@ -36,6 +36,7 @@ type Handler struct {
 	OpenPaths   []string `json:"open_paths,omitempty"`
 	Reach       string   `json:"reach,omitempty"`
 	AuthBase    string   `json:"auth_base,omitempty"`    // oauth2-proxy base URL ("" = OIDC off)
+	Reauth      string   `json:"reauth,omitempty"`       // step-up freshness window, e.g. "5m"
 	TokenHashes []string `json:"token_hashes,omitempty"` // sha256 hex of live tokens
 
 	logger *zap.Logger
@@ -108,6 +109,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 		return next.ServeHTTP(w, r)
 	case authz.Challenge:
 		target := strings.TrimRight(h.AuthBase, "/") + "/oauth2/start?rd=" + url.QueryEscape(currentURL(r))
+		if h.Reauth != "" {
+			// Sensitive app: force the IdP to re-prompt for credentials. (Windowed
+			// step-up — re-prompt only when the session is older than Reauth —
+			// needs auth_time from oauth2-proxy; tracked as a spike.)
+			target += "&prompt=login"
+		}
 		http.Redirect(w, r, target, http.StatusFound)
 		return nil
 	default:

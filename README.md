@@ -60,6 +60,7 @@ run     = "npm run dev"        # start command; default = autodetected
 port    = 0                    # 0 = perchd assigns a free loopback port via $PORT
 
 reach   = "private"            # private | tailnet | public          (default: private)
+bindings = ["private","tailnet"] # optional: serve on several reaches at once (multi-binding)
 access  = "me"                 # me | allowlist | tailnet | service-token | open
 allow   = ["amy@gmail.com"]    # emails, when access = allowlist
 reauth  = ""                   # e.g. "5m" — force fresh Google re-auth (step-up for sensitive apps)

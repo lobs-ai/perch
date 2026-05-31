@@ -42,6 +42,7 @@ type Policy struct {
 	Run       string   `toml:"run"`        // start command; default = autodetected
 	Port      int      `toml:"port"`       // 0 = perchd assigns a free loopback port
 	Reach     string   `toml:"reach"`      // private | tailnet | public (default private)
+	Bindings  []string `toml:"bindings"`   // extra reaches served at once (multi-binding)
 	Access    string   `toml:"access"`     // me | allowlist | tailnet | service-token | open
 	Allow     []string `toml:"allow"`      // emails, when access = allowlist
 	Reauth    string   `toml:"reauth"`     // e.g. "5m" — force fresh re-auth
@@ -152,6 +153,11 @@ func Validate(p Policy) error {
 	}
 	if !validReach(p.Reach) {
 		return fmt.Errorf("invalid reach %q (want private|tailnet|public)", p.Reach)
+	}
+	for _, b := range p.Bindings {
+		if !validReach(b) {
+			return fmt.Errorf("invalid binding reach %q (want private|tailnet|public)", b)
+		}
 	}
 	if !validAccess(p.Access) {
 		return fmt.Errorf("invalid access %q (want me|allowlist|tailnet|service-token|open)", p.Access)

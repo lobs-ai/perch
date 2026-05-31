@@ -24,6 +24,7 @@ import (
 	// compiled routes can reference it.
 	_ "github.com/rafe/perch/internal/proxy/authz"
 
+	"github.com/rafe/perch/internal/activator"
 	"github.com/rafe/perch/internal/auth"
 	"github.com/rafe/perch/internal/cloudflare"
 	"github.com/rafe/perch/internal/config"
@@ -126,6 +127,15 @@ func run() error {
 	compileOpts.DashboardPort = dashLn.Addr().(*net.TCPAddr).Port
 	compileOpts.AccessLogPath = config.AccessLogPath()
 
+	// Activator (M10): the loopback front door for lazy start. Stopped apps are
+	// routed here; the first request wakes them.
+	actLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer actLn.Close()
+	compileOpts.ActivatorPort = actLn.Addr().(*net.TCPAddr).Port
+
 	// Load the mkcert wildcard only if `perch doctor` has provisioned it; the
 	// compiler serves a bootstrap notice until then.
 	if fileExists(config.WildcardCertPath()) && fileExists(config.WildcardKeyPath()) {
@@ -185,6 +195,31 @@ func run() error {
 		}
 	}()
 	defer dashSrv.Close()
+
+	// Activator front door for lazy start.
+	suffixes := []string{config.PrivateTLD, config.PublicDomain}
+	if compileOpts.TailnetSuffix != "" {
+		suffixes = append(suffixes, compileOpts.TailnetSuffix)
+	}
+	actSrv := &http.Server{
+		Handler:           activator.New(ctrl, suffixes, log),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		if err := actSrv.Serve(actLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Warn("activator server stopped", "err", err)
+		}
+	}()
+	defer actSrv.Close()
+
+	// Idle reaper (M10): stop ready apps with no recent traffic. Disabled unless
+	// PERCH_IDLE is set (e.g. "30m").
+	if idle := parseIdle(os.Getenv("PERCH_IDLE")); idle > 0 {
+		stopReaper := make(chan struct{})
+		go runReaper(ctrl, agg, idle, stopReaper, log)
+		defer close(stopReaper)
+		log.Info("idle reaper on", "after", idle.String())
+	}
 
 	d := daemon.New(daemon.Options{
 		Log:     log,
@@ -248,6 +283,49 @@ func run() error {
 	}
 	log.Info("perchd stopped")
 	return nil
+}
+
+// parseIdle reads the PERCH_IDLE duration; 0/invalid disables the reaper.
+func parseIdle(s string) time.Duration {
+	if s == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 {
+		return 0
+	}
+	return d
+}
+
+// runReaper periodically stops ready apps with no recent traffic.
+func runReaper(ctrl *daemon.Control, agg *metrics.Aggregator, idle time.Duration, stop <-chan struct{}, log *slog.Logger) {
+	interval := idle / 3
+	if interval < 10*time.Second {
+		interval = 10 * time.Second
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			cutoff := time.Now().Add(-idle)
+			active := map[string]bool{}
+			for host, st := range agg.Snapshot() {
+				if st.LastSeenUnix >= cutoff.Unix() {
+					active[host] = true
+				}
+			}
+			for _, name := range ctrl.IdleApps(active, cutoff) {
+				if err := ctrl.Stop(name); err != nil {
+					log.Warn("idle stop failed", "app", name, "err", err)
+				} else {
+					log.Info("stopped idle app", "app", name)
+				}
+			}
+		}
+	}
 }
 
 func envPort(name string, def int) int {

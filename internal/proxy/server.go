@@ -8,6 +8,8 @@ package proxy
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/caddyserver/caddy/v2"
@@ -58,6 +60,7 @@ func (s *Server) Boot(opts Options) error {
 func (s *Server) Apply(cfgJSON []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	dumpConfig(cfgJSON)
 	if err := caddy.Load(cfgJSON, false); err != nil {
 		s.lastErr = err
 		return fmt.Errorf("caddy reload: %w", err)
@@ -66,6 +69,16 @@ func (s *Server) Apply(cfgJSON []byte) error {
 	s.last = cfgJSON
 	s.lastErr = nil
 	return nil
+}
+
+// dumpConfig writes the last-applied config to a temp file when PERCH_DEBUG is
+// set, for inspecting what Caddy was handed (admin is disabled, so this is the
+// only window into the live config).
+func dumpConfig(cfgJSON []byte) {
+	if os.Getenv("PERCH_DEBUG") == "" {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(os.TempDir(), "perch-caddy-last.json"), cfgJSON, 0o600)
 }
 
 // Stop tears down the embedded Caddy instance.

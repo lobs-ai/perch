@@ -16,28 +16,18 @@ const (
 )
 
 // buildHTTP assembles the Caddy "http" and "tls" apps for the registered apps.
-// M3 implements the private reach (*.perch.test) end-to-end: one HTTPS server
-// with a host-matched route per app, a wildcard mkcert cert loaded from disk,
-// and a plain-HTTP server that 308-redirects to HTTPS.
-//
-// Reaches other than private (tailnet, public) are added in M6/M7 and are
-// skipped here.
+// Each app is host-routed and authz-gated on the shared HTTPS server, with a
+// wildcard mkcert cert loaded from disk and a plain-HTTP server that
+// 308-redirects to HTTPS. An app may be bound to several reaches at once
+// (multi-binding) — one route per (reach, host) is emitted.
 func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, err error) {
-	// Route private apps always; tailnet apps once the MagicDNS suffix is known
-	// (tailscaled up); public apps once a public domain is configured (they reach
-	// Caddy via the Cloudflare tunnel). All terminate on the shared HTTPS server.
-	routable := make([]api.App, 0, len(apps))
+	// One route per routable binding. private routes always; tailnet once the
+	// MagicDNS suffix is known; public once a public domain is configured.
+	routes := make([]any, 0, len(apps))
 	for _, a := range apps {
-		switch reachOf(a) {
-		case reachPrivate:
-			routable = append(routable, a)
-		case reachTailnet:
-			if opts.TailnetSuffix != "" {
-				routable = append(routable, a)
-			}
-		case reachPublic:
-			if opts.PublicDomain != "" {
-				routable = append(routable, a)
+		for _, reach := range bindingReaches(a) {
+			if reachRoutable(reach, opts) {
+				routes = append(routes, appRouteForReach(a, reach, opts))
 			}
 		}
 	}
@@ -47,7 +37,7 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 	if opts.DashboardPort != 0 {
 		homeRoute = dashboardRoute(opts)
 	}
-	if len(routable) == 0 && homeRoute == nil {
+	if len(routes) == 0 && homeRoute == nil {
 		return nil, nil, nil
 	}
 
@@ -66,12 +56,8 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 		return httpApp, nil, nil
 	}
 
-	routes := make([]any, 0, len(routable)+1)
 	if homeRoute != nil {
-		routes = append(routes, homeRoute)
-	}
-	for _, a := range routable {
-		routes = append(routes, appRoute(a, opts))
+		routes = append([]any{homeRoute}, routes...)
 	}
 
 	perchServer := map[string]any{
@@ -108,13 +94,14 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 	return httpApp, tlsApp, nil
 }
 
-// appRoute is the host-matched, terminal route for one app: the perch_authz
-// gate (which strips inbound identity, authenticates, and injects the verified
-// X-Perch-* headers) followed by the upstream — file_server for static apps,
-// reverse_proxy to the loopback port for processes.
-func appRoute(a api.App, opts Options) map[string]any {
-	host := hostFor(a, opts)
-	handle := []any{authzHandler(a, opts)}
+// appRouteForReach is the host-matched, terminal route for one app on one
+// reach: the perch_authz gate (which strips inbound identity, authenticates for
+// that reach, and injects the verified X-Perch-* headers) followed by the
+// upstream — file_server for static apps, reverse_proxy to the loopback port
+// for processes (or the activator when stopped).
+func appRouteForReach(a api.App, reach string, opts Options) map[string]any {
+	host := hostForReach(a.Name, reach, opts)
+	handle := []any{authzHandlerForReach(a, reach, opts)}
 
 	switch {
 	case a.Static:
@@ -124,13 +111,17 @@ func appRoute(a api.App, opts Options) map[string]any {
 			"index_names": []any{"index.html"},
 		})
 	case a.Port == 0:
-		// Registered but not running — give a clear message instead of a
-		// connection-refused from a dead upstream.
-		handle = append(handle, map[string]any{
-			"handler":     "static_response",
-			"status_code": 503,
-			"body":        fmt.Sprintf("perch: %q is stopped. Run `perch up %s` (or `perch restart %s`).\n", a.Name, a.Name, a.Name),
-		})
+		// Registered but not running. With lazy start, route to the activator so
+		// the first request wakes it; otherwise show a clear notice.
+		if opts.ActivatorPort != 0 {
+			handle = append(handle, reverseProxyHandler(opts.ActivatorPort))
+		} else {
+			handle = append(handle, map[string]any{
+				"handler":     "static_response",
+				"status_code": 503,
+				"body":        fmt.Sprintf("perch: %q is stopped. Run `perch up %s` (or `perch restart %s`).\n", a.Name, a.Name, a.Name),
+			})
+		}
 	default:
 		handle = append(handle, reverseProxyHandler(a.Port))
 	}
@@ -163,15 +154,16 @@ func dashboardRoute(opts Options) map[string]any {
 	}
 }
 
-// authzHandler emits the perch_authz middleware config for an app. The module
-// strips inbound X-Perch-* itself, so no separate strip handler is needed. Token
-// hashes and the allowlist are re-emitted on every recompile, so issuing or
-// revoking a token (or editing the allowlist) takes effect on the next reload.
-func authzHandler(a api.App, opts Options) map[string]any {
+// authzHandlerForReach emits the perch_authz middleware config for an app on a
+// given reach. The module strips inbound X-Perch-* itself, so no separate strip
+// handler is needed. Token hashes and the allowlist are re-emitted on every
+// recompile, so issuing/revoking a token (or editing the allowlist) takes
+// effect on the next reload.
+func authzHandlerForReach(a api.App, reach string, opts Options) map[string]any {
 	h := map[string]any{
 		"handler": "perch_authz",
 		"access":  a.Access,
-		"reach":   reachOf(a),
+		"reach":   reach,
 	}
 	if opts.OwnerEmail != "" {
 		h["owner"] = opts.OwnerEmail
@@ -184,6 +176,9 @@ func authzHandler(a api.App, opts Options) map[string]any {
 	}
 	if opts.AuthBase != "" {
 		h["auth_base"] = opts.AuthBase
+	}
+	if a.Reauth != "" {
+		h["reauth"] = a.Reauth // step-up freshness window (enforced on the OIDC path)
 	}
 	if len(a.TokenHashes) > 0 {
 		h["token_hashes"] = toAny(a.TokenHashes)
@@ -236,19 +231,43 @@ func privateTLD(opts Options) string {
 	return "perch.test"
 }
 
-// hostFor is the request host an app is matched on, by reach.
-func hostFor(a api.App, opts Options) string {
-	switch reachOf(a) {
+// hostForReach is the request host an app is matched on for a given reach.
+func hostForReach(name, reach string, opts Options) string {
+	switch reach {
 	case reachTailnet:
 		if opts.TailnetSuffix != "" {
-			return a.Name + "." + opts.TailnetSuffix
+			return name + "." + opts.TailnetSuffix
 		}
 	case reachPublic:
 		if opts.PublicDomain != "" {
-			return a.Name + "." + opts.PublicDomain
+			return name + "." + opts.PublicDomain
 		}
 	}
-	return a.Name + "." + privateTLD(opts)
+	return name + "." + privateTLD(opts)
+}
+
+// bindingReaches lists the reaches an app is bound to: its explicit Bindings, or
+// its single Reach (default private) when none are set.
+func bindingReaches(a api.App) []string {
+	if len(a.Bindings) > 0 {
+		return a.Bindings
+	}
+	return []string{reachOf(a)}
+}
+
+// reachRoutable reports whether a reach can be host-routed now: private always;
+// tailnet once the MagicDNS suffix is known; public once a public domain exists.
+func reachRoutable(reach string, opts Options) bool {
+	switch reach {
+	case reachPrivate:
+		return true
+	case reachTailnet:
+		return opts.TailnetSuffix != ""
+	case reachPublic:
+		return opts.PublicDomain != ""
+	default:
+		return false
+	}
 }
 
 // reachOf returns an app's reach, defaulting to private when unset.

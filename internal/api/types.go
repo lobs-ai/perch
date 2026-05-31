@@ -23,6 +23,7 @@ type App struct {
 	Name      string    `json:"name"`
 	Dir       string    `json:"dir"`
 	Reach     string    `json:"reach"`
+	Bindings  []string  `json:"bindings,omitempty"` // extra reaches served simultaneously
 	Access    string    `json:"access"`
 	Allow     []string  `json:"allow,omitempty"`
 	Reauth    string    `json:"reauth,omitempty"`
@@ -60,6 +61,7 @@ type UpRequest struct {
 // "set if present"; AddAllow/DelAllow mutate the allowlist incrementally.
 type PolicyPatch struct {
 	Reach    *string  `json:"reach,omitempty"`
+	Bindings []string `json:"bindings,omitempty"` // replace the binding set
 	Access   *string  `json:"access,omitempty"`
 	Allow    []string `json:"allow,omitempty"`
 	AddAllow []string `json:"add_allow,omitempty"`

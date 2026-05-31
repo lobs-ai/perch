@@ -198,6 +198,38 @@ func TestCompileDashboardAndAccessLog(t *testing.T) {
 	}
 }
 
+func TestCompileLazyRoutesToActivator(t *testing.T) {
+	opts := testOpts()
+	opts.ActivatorPort = 6000
+	apps := []api.App{{Name: "lazy", Reach: "private", Access: "me", Port: 0}} // stopped
+	b, _ := Compile(apps, opts)
+	s := string(b)
+	if !strings.Contains(s, `"dial": "127.0.0.1:6000"`) {
+		t.Fatalf("stopped app should route to the activator:\n%s", s)
+	}
+	if strings.Contains(s, "is stopped. Run") {
+		t.Fatal("with an activator there should be no stopped-notice")
+	}
+}
+
+func TestCompileMultiBinding(t *testing.T) {
+	opts := testOpts()
+	opts.TailnetSuffix = "taild4b1e9.ts.net"
+	apps := []api.App{{
+		Name: "app", Reach: "private", Bindings: []string{"private", "tailnet"},
+		Access: "me", Port: 9001,
+	}}
+	b, _ := Compile(apps, opts)
+	s := string(b)
+	// One route per binding, same upstream.
+	if !strings.Contains(s, `"app.perch.test"`) || !strings.Contains(s, `"app.taild4b1e9.ts.net"`) {
+		t.Fatalf("expected both private and tailnet hosts:\n%s", s)
+	}
+	if c := strings.Count(s, `"dial": "127.0.0.1:9001"`); c != 2 {
+		t.Fatalf("expected 2 routes to the same upstream, got %d", c)
+	}
+}
+
 func TestCompileNoCertServesNotice(t *testing.T) {
 	opts := testOpts()
 	opts.WildcardCert, opts.WildcardKey = "", ""

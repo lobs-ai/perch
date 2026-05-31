@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver (pure Go, no cgo)
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS apps (
   status          TEXT NOT NULL DEFAULT 'stopped',
   pid             INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL,
-  updated_at      TEXT NOT NULL
+  updated_at      TEXT NOT NULL,
+  bindings_json   TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS tokens (
   id           TEXT PRIMARY KEY,
@@ -87,13 +89,19 @@ CREATE INDEX IF NOT EXISTS idx_tokens_hash ON tokens(hash);
 	if _, err := r.db.Exec(schema); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
+	// Upgrade older databases in place. SQLite has no "ADD COLUMN IF NOT EXISTS",
+	// so we add and ignore the duplicate-column error.
+	if _, err := r.db.Exec(`ALTER TABLE apps ADD COLUMN bindings_json TEXT NOT NULL DEFAULT '[]'`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		return fmt.Errorf("migrate bindings: %w", err)
+	}
 	return nil
 }
 
 // --- apps ------------------------------------------------------------------
 
 const appColumns = `name, dir, reach, access, allow_json, reauth, open_paths_json,
-	secrets_json, run, static, port, status, pid, created_at, updated_at`
+	secrets_json, run, static, port, status, pid, created_at, updated_at, bindings_json`
 
 // Create inserts a new app. It fails if the name already exists.
 func (r *Registry) Create(a api.App) error {
@@ -106,10 +114,10 @@ func (r *Registry) Create(a api.App) error {
 		a.Status = StatusStopped
 	}
 	_, err := r.db.Exec(`INSERT INTO apps (`+appColumns+`)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		a.Name, a.Dir, a.Reach, a.Access, jsonArr(a.Allow), a.Reauth,
 		jsonArr(a.OpenPaths), jsonArr(a.Secrets), a.Run, b2i(a.Static),
-		a.Port, a.Status, a.PID, ts(a.CreatedAt), ts(a.UpdatedAt))
+		a.Port, a.Status, a.PID, ts(a.CreatedAt), ts(a.UpdatedAt), jsonArr(a.Bindings))
 	if err != nil {
 		return fmt.Errorf("create app %q: %w", a.Name, err)
 	}
@@ -121,10 +129,10 @@ func (r *Registry) Create(a api.App) error {
 func (r *Registry) UpdatePolicy(a api.App) error {
 	res, err := r.db.Exec(`UPDATE apps SET
 		dir=?, reach=?, access=?, allow_json=?, reauth=?, open_paths_json=?,
-		secrets_json=?, run=?, static=?, updated_at=?
+		secrets_json=?, run=?, static=?, bindings_json=?, updated_at=?
 		WHERE name=?`,
 		a.Dir, a.Reach, a.Access, jsonArr(a.Allow), a.Reauth, jsonArr(a.OpenPaths),
-		jsonArr(a.Secrets), a.Run, b2i(a.Static), ts(time.Now().UTC()), a.Name)
+		jsonArr(a.Secrets), a.Run, b2i(a.Static), jsonArr(a.Bindings), ts(time.Now().UTC()), a.Name)
 	if err != nil {
 		return fmt.Errorf("update policy %q: %w", a.Name, err)
 	}
@@ -206,20 +214,21 @@ type scanner interface{ Scan(...any) error }
 
 func scanApp(s scanner) (api.App, error) {
 	var (
-		a                                api.App
-		allowJSON, openJSON, secretsJSON string
-		static                           int
-		createdAt, updatedAt             string
+		a                                              api.App
+		allowJSON, openJSON, secretsJSON, bindingsJSON string
+		static                                         int
+		createdAt, updatedAt                           string
 	)
 	err := s.Scan(&a.Name, &a.Dir, &a.Reach, &a.Access, &allowJSON, &a.Reauth,
 		&openJSON, &secretsJSON, &a.Run, &static, &a.Port, &a.Status, &a.PID,
-		&createdAt, &updatedAt)
+		&createdAt, &updatedAt, &bindingsJSON)
 	if err != nil {
 		return api.App{}, err
 	}
 	a.Allow = unjsonArr(allowJSON)
 	a.OpenPaths = unjsonArr(openJSON)
 	a.Secrets = unjsonArr(secretsJSON)
+	a.Bindings = unjsonArr(bindingsJSON)
 	a.Static = static != 0
 	a.CreatedAt = parseTS(createdAt)
 	a.UpdatedAt = parseTS(updatedAt)

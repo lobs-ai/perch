@@ -22,8 +22,9 @@ type Stat struct {
 	Status3xx  int64   `json:"status_3xx"`
 	Status4xx  int64   `json:"status_4xx"`
 	Status5xx  int64   `json:"status_5xx"`
-	AvgMs      float64 `json:"avg_ms"`
-	LastStatus int     `json:"last_status"`
+	AvgMs        float64 `json:"avg_ms"`
+	LastStatus   int     `json:"last_status"`
+	LastSeenUnix int64   `json:"last_seen_unix"` // for idle-out
 
 	totalMs float64
 }
@@ -67,6 +68,7 @@ func (a *Aggregator) record(host string, status int, ms float64) {
 	s.Requests++
 	s.totalMs += ms
 	s.LastStatus = status
+	s.LastSeenUnix = time.Now().Unix()
 	switch {
 	case status >= 500:
 		s.Status5xx++
