@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# bin/perch — the single lifecycle entry for perch-host (per the bin/ convention).
+#
+#   perch start [--build]   start perchd (the daemon; embeds Caddy)
+#   perch stop              stop perchd cleanly
+#   perch restart           stop + rebuild + start
+#   perch status            daemon + app summary
+#   perch <anything else>   forwarded to the perch CLI (ls, up, down, logs, …)
+#
+# Binaries are built into $PERCH_HOME/bin so they don't clutter the repo.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PERCH_HOME="${PERCH_HOME:-$HOME/.perch}"
+BIN="$PERCH_HOME/bin"
+PIDFILE="$PERCH_HOME/perchd.pid"
+LOG="$PERCH_HOME/perchd.log"
+
+build() {
+  mkdir -p "$BIN"
+  echo "building perch + perchd…" >&2
+  ( cd "$REPO" && go build -o "$BIN/perchd" ./cmd/perchd && go build -o "$BIN/perch" ./cmd/perch )
+}
+
+ensure_built() { [ -x "$BIN/perchd" ] && [ -x "$BIN/perch" ] || build; }
+
+daemon_pid() { [ -f "$PIDFILE" ] && cat "$PIDFILE" 2>/dev/null || true; }
+
+daemon_running() {
+  local pid; pid="$(daemon_pid)"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+start() {
+  local do_build=0
+  [ "${1:-}" = "--build" ] && do_build=1
+  if daemon_running; then
+    echo "perchd already running (pid $(daemon_pid))"
+    exec "$BIN/perch" status
+  fi
+  if [ "$do_build" = 1 ]; then build; else ensure_built; fi
+  mkdir -p "$PERCH_HOME"
+  echo "starting perchd…" >&2
+  nohup "$BIN/perchd" >>"$LOG" 2>&1 &
+  echo $! >"$PIDFILE"
+  disown || true
+  # Wait for readiness: the daemon is up when `perch status` succeeds.
+  for _ in $(seq 1 100); do
+    if "$BIN/perch" status >/dev/null 2>&1; then
+      exec "$BIN/perch" status
+    fi
+    sleep 0.1
+  done
+  echo "perchd failed to come up; last log lines:" >&2
+  tail -n 25 "$LOG" >&2 || true
+  return 1
+}
+
+stop() {
+  if ! daemon_running; then
+    echo "perchd not running"
+    rm -f "$PIDFILE"
+    return 0
+  fi
+  local pid; pid="$(daemon_pid)"
+  echo "stopping perchd (pid $pid)…" >&2
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 100); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$PIDFILE"
+      echo "stopped"
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "perchd didn't stop; forcing" >&2
+  kill -9 "$pid" 2>/dev/null || true
+  rm -f "$PIDFILE"
+  echo "stopped (forced)"
+}
+
+status() {
+  if daemon_running; then
+    ensure_built
+    "$BIN/perch" status
+  else
+    echo "perchd: down"
+    return 1
+  fi
+}
+
+cmd="${1:-status}"
+shift || true
+case "$cmd" in
+  start)   start "${1:-}" ;;
+  stop)    stop ;;
+  # Bare `restart` cycles the daemon; `restart <app>` is an app action that the
+  # CLI handles, so forward it when an argument is present.
+  restart)
+    if [ "$#" -gt 0 ]; then
+      ensure_built; exec "$BIN/perch" restart "$@"
+    fi
+    stop; build; start ;;
+  status)  status ;;
+  *)       ensure_built; exec "$BIN/perch" "$cmd" "$@" ;;
+esac

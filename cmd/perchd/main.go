@@ -1,0 +1,223 @@
+// Command perchd is the perch daemon. It embeds Caddy as a library, owns
+// the SQLite registry and the process supervisor, and serves the /v1 control
+// API over a unix socket. The perch CLI is its only client.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	// Register Caddy's standard module set (reverse_proxy, file_server, tls
+	// loaders, matchers, …). Without this blank import the compiled routes
+	// reference modules that aren't linked in.
+	_ "github.com/caddyserver/caddy/v2/modules/standard"
+
+	// Register perch's custom authz handler (http.handlers.perch_authz) so the
+	// compiled routes can reference it.
+	_ "github.com/rafe/perch/internal/proxy/authz"
+
+	"github.com/rafe/perch/internal/auth"
+	"github.com/rafe/perch/internal/config"
+	"github.com/rafe/perch/internal/daemon"
+	"github.com/rafe/perch/internal/proxy"
+	"github.com/rafe/perch/internal/registry"
+	"github.com/rafe/perch/internal/secrets"
+	"github.com/rafe/perch/internal/supervisor"
+)
+
+var version = "0.1.0-dev"
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("perchd exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	log := newLogger()
+	slog.SetDefault(log)
+
+	if err := config.EnsureDirs(); err != nil {
+		return err
+	}
+
+	// Open the encrypted keystore (generates the age key on first run). It also
+	// holds the oauth scope that configures the OIDC edge below.
+	sec, err := secrets.Open(config.AgeKeyPath(), config.SecretsDir())
+	if err != nil {
+		return err
+	}
+
+	// Bring up the OIDC edge (oauth2-proxy) when the oauth scope is populated and
+	// the binary is installed. AuthBase, once set, makes the authz compiler emit
+	// forward-auth for non-loopback reaches. PERCH_AUTH_BASE overrides for tests.
+	oauthProxy := auth.NewProxy(log)
+	authBase := os.Getenv("PERCH_AUTH_BASE")
+	if authBase == "" {
+		if env, rerr := sec.Resolve([]string{auth.OAuthScope}); rerr == nil {
+			redirect := "https://" + config.AuthHost + "/oauth2/callback"
+			if s, ok := auth.SettingsFromEnv(env, "."+config.PublicDomain, redirect); ok && auth.Available() {
+				if err := oauthProxy.Start(s); err != nil {
+					log.Warn("oauth2-proxy did not start; OIDC reaches disabled", "err", err)
+				} else {
+					authBase = s.AuthBase()
+				}
+			}
+		}
+	}
+	defer oauthProxy.Stop()
+
+	// Compiler options are shared between the initial Caddy boot and every
+	// later recompile, so the base config (storage, ports, TLDs) stays stable.
+	// HTTP/HTTPS ports default to 80/443 (perchd is the sole ingress) but can be
+	// overridden — e.g. to high ports for a non-root dev run.
+	compileOpts := proxy.Options{
+		StorageRoot:  config.CaddyData(),
+		PrivateTLD:   config.PrivateTLD,
+		PublicDomain: config.PublicDomain,
+		HTTPPort:     envPort("PERCH_HTTP_PORT", 80),
+		HTTPSPort:    envPort("PERCH_HTTPS_PORT", 443),
+		// Owner identity for the access model (me/loopback); AuthBase drives the
+		// OIDC forward-auth for tailnet/public reaches.
+		OwnerEmail: os.Getenv("PERCH_OWNER"),
+		AuthBase:   authBase,
+	}
+	// Load the mkcert wildcard only if `perch doctor` has provisioned it; the
+	// compiler serves a bootstrap notice until then.
+	if fileExists(config.WildcardCertPath()) && fileExists(config.WildcardKeyPath()) {
+		compileOpts.WildcardCert = config.WildcardCertPath()
+		compileOpts.WildcardKey = config.WildcardKeyPath()
+	} else {
+		log.Warn("no *.perch.test wildcard cert yet; run `perch doctor` to enable HTTPS",
+			"cert", config.WildcardCertPath())
+	}
+
+	// Open the durable registry.
+	reg, err := registry.Open(config.DBPath())
+	if err != nil {
+		return err
+	}
+	defer reg.Close()
+
+	// Boot the embedded Caddy (no routes yet; routes are compiled and applied
+	// as apps register, from M3 on).
+	px := proxy.New(log)
+	if err := px.Boot(compileOpts); err != nil {
+		return err
+	}
+
+	// The supervisor runs and watches app processes. Its status callback writes
+	// straight to the registry; a not-found error just means the app was
+	// removed mid-flight, which is benign.
+	sup := supervisor.New(supervisor.Options{
+		Log: log,
+		OnStatus: func(name, status string, pid int) {
+			if err := reg.SetStatus(name, status, pid); err != nil {
+				log.Debug("status update skipped", "app", name, "status", status, "err", err)
+			}
+		},
+	})
+
+	ctrl := daemon.NewControl(daemon.ControlOptions{
+		Log:     log,
+		Reg:     reg,
+		Proxy:   px,
+		Compile: compileOpts,
+		Sup:     sup,
+		Sec:     sec,
+	})
+
+	d := daemon.New(daemon.Options{
+		Log:     log,
+		Proxy:   px,
+		Version: version,
+		Control: ctrl,
+	})
+
+	// Bind the control socket. Remove a stale socket first; the pidfile is the
+	// real double-start guard (written below).
+	_ = os.Remove(config.Socket())
+	ln, err := net.Listen("unix", config.Socket())
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(config.Socket(), 0o600); err != nil {
+		log.Warn("chmod socket", "err", err)
+	}
+
+	if err := os.WriteFile(config.PidFile(), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(config.PidFile())
+	defer os.Remove(config.Socket())
+
+	srv := &http.Server{
+		Handler:           d.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		log.Info("perchd listening", "socket", config.Socket(), "version", version)
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+		}
+	}()
+
+	// Wait for a termination signal or a fatal serve error.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case s := <-sig:
+		log.Info("shutting down", "signal", s.String())
+	case err := <-serveErr:
+		log.Error("serve failed", "err", err)
+		_ = px.Stop()
+		return err
+	}
+
+	// Graceful shutdown: stop accepting control requests, stop supervised app
+	// processes, then tear down Caddy.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Warn("api shutdown", "err", err)
+	}
+	sup.StopAll()
+	if err := px.Stop(); err != nil {
+		log.Warn("caddy stop", "err", err)
+	}
+	log.Info("perchd stopped")
+	return nil
+}
+
+func envPort(name string, def int) int {
+	if v := os.Getenv(name); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 65535 {
+			return n
+		}
+	}
+	return def
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func newLogger() *slog.Logger {
+	level := slog.LevelInfo
+	if os.Getenv("PERCH_DEBUG") != "" {
+		level = slog.LevelDebug
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+}

@@ -1,0 +1,18 @@
+# compiled binaries (bin/perch is the checked-in lifecycle script; built
+# binaries live under $PERCH_HOME/bin, never here)
+/perch
+/perchd
+*.exe
+
+# local daemon state, if a developer points PERCH_HOME at the repo
+/.perch/
+*.db
+*.db-wal
+*.db-shm
+*.sock
+*.pid
+
+# test scratch
+/tmp/
+*.out
+coverage.*
