@@ -1,0 +1,3 @@
+name = "{{.Name}}"
+reach = "private"
+# access defaults to "me" for private reach — only you can reach it.

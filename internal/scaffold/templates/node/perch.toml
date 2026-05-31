@@ -1,0 +1,3 @@
+name = "{{.Name}}"
+reach = "private"
+# secrets = ["{{.Name}}"]   # uncomment, then: perch secrets set KEY=VAL --scope {{.Name}}
