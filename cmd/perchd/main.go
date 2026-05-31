@@ -28,6 +28,8 @@ import (
 	"github.com/rafe/perch/internal/cloudflare"
 	"github.com/rafe/perch/internal/config"
 	"github.com/rafe/perch/internal/daemon"
+	"github.com/rafe/perch/internal/dashboard"
+	"github.com/rafe/perch/internal/metrics"
 	"github.com/rafe/perch/internal/proxy"
 	"github.com/rafe/perch/internal/registry"
 	"github.com/rafe/perch/internal/secrets"
@@ -113,6 +115,17 @@ func run() error {
 		log.Info("tailnet up", "suffix", st.Suffix, "self", st.SelfDNS)
 	}
 
+	// Dashboard (M9): allocate its loopback port now so the compiled home route
+	// points at it; we serve on it once the control plane exists. Caddy writes
+	// JSON access logs to a file the metrics tailer reads.
+	dashLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer dashLn.Close()
+	compileOpts.DashboardPort = dashLn.Addr().(*net.TCPAddr).Port
+	compileOpts.AccessLogPath = config.AccessLogPath()
+
 	// Load the mkcert wildcard only if `perch doctor` has provisioned it; the
 	// compiler serves a bootstrap notice until then.
 	if fileExists(config.WildcardCertPath()) && fileExists(config.WildcardKeyPath()) {
@@ -157,6 +170,21 @@ func run() error {
 		Sup:     sup,
 		Sec:     sec,
 	})
+
+	// Observability: tail Caddy's access log into per-app metrics, and serve the
+	// dashboard (read by the home.<tld> route) on the port reserved above.
+	agg := metrics.New()
+	stopMetrics := make(chan struct{})
+	go agg.Tail(config.AccessLogPath(), stopMetrics)
+	defer close(stopMetrics)
+
+	dashSrv := &http.Server{Handler: dashboard.Handler(ctrl, agg), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := dashSrv.Serve(dashLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Warn("dashboard server stopped", "err", err)
+		}
+	}()
+	defer dashSrv.Close()
 
 	d := daemon.New(daemon.Options{
 		Log:     log,

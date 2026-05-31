@@ -177,6 +177,27 @@ func TestCompilePublicRoute(t *testing.T) {
 	}
 }
 
+func TestCompileDashboardAndAccessLog(t *testing.T) {
+	opts := testOpts()
+	opts.OwnerEmail = "me@example.com"
+	opts.DashboardPort = 7777
+	opts.AccessLogPath = "/home/u/.perch/logs/access.log"
+	// Even with zero apps, the home route must exist.
+	b, _ := Compile(nil, opts)
+	s := string(b)
+	for _, want := range []string{
+		`"home.perch.test"`,            // dashboard host route
+		`"dial": "127.0.0.1:7777"`,     // proxied to the in-process dashboard
+		`"default_logger_name": "perchaccess"`, // server access log
+		`/home/u/.perch/logs/access.log`,       // access log file
+		`"perch_authz"`,                // dashboard is gated
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("dashboard/access config missing %q\n%s", want, s)
+		}
+	}
+}
+
 func TestCompileNoCertServesNotice(t *testing.T) {
 	opts := testOpts()
 	opts.WildcardCert, opts.WildcardKey = "", ""

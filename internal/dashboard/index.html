@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>perch · home</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
+    <div class="mx-auto max-w-5xl px-6 py-10">
+      <header class="mb-8 flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-bold">perch</h1>
+          <p class="text-sm text-slate-400">your lab, one screen · <span id="who" class="text-slate-300"></span></p>
+        </div>
+        <div class="text-right text-xs text-slate-500">
+          <div id="summary"></div>
+          <div id="clock"></div>
+        </div>
+      </header>
+
+      <div class="overflow-hidden rounded-xl border border-slate-800">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-900 text-left text-xs uppercase tracking-wide text-slate-400">
+            <tr>
+              <th class="px-4 py-3">App</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-4 py-3">Reach</th>
+              <th class="px-4 py-3">Access</th>
+              <th class="px-4 py-3">Traffic</th>
+              <th class="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="rows" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+
+      <div id="logs" class="mt-6 hidden rounded-xl border border-slate-800 bg-black/40">
+        <div class="flex items-center justify-between border-b border-slate-800 px-4 py-2 text-xs text-slate-400">
+          <span id="logsTitle">logs</span>
+          <button onclick="closeLogs()" class="text-slate-500 hover:text-slate-200">close ✕</button>
+        </div>
+        <pre id="logsBody" class="max-h-80 overflow-auto px-4 py-3 text-xs text-slate-300"></pre>
+      </div>
+    </div>
+
+    <script>
+      const dot = (s) =>
+        ({ ready: "bg-emerald-400", starting: "bg-amber-400", unhealthy: "bg-orange-400", crashed: "bg-red-500" }[s] || "bg-slate-600");
+
+      async function patch(name, body) {
+        await fetch(`/api/apps/${name}/policy`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        refresh();
+      }
+
+      async function showLogs(name) {
+        document.getElementById("logs").classList.remove("hidden");
+        document.getElementById("logsTitle").textContent = `logs · ${name}`;
+        const r = await fetch(`/api/apps/${name}/logs`);
+        document.getElementById("logsBody").textContent = await r.text();
+      }
+      function closeLogs() {
+        document.getElementById("logs").classList.add("hidden");
+      }
+
+      function btn(label, cls, onclick) {
+        return `<button onclick="${onclick}" class="rounded px-2 py-1 text-xs ${cls}">${label}</button>`;
+      }
+
+      async function refresh() {
+        const [apps, metrics] = await Promise.all([
+          fetch("/api/apps").then((r) => r.json()),
+          fetch("/api/metrics").then((r) => r.json()).catch(() => ({})),
+        ]);
+        const rows = document.getElementById("rows");
+        rows.innerHTML = "";
+        let ready = 0;
+        for (const a of apps) {
+          if (a.status === "ready") ready++;
+          const host = a.url.replace(/^https?:\/\//, "");
+          const m = metrics[host] || { requests: 0, avg_ms: 0 };
+          const traffic = m.requests
+            ? `${m.requests} req · ${m.avg_ms.toFixed(0)}ms`
+            : "<span class='text-slate-600'>—</span>";
+          const actions =
+            (a.reach === "private"
+              ? btn("publish", "bg-sky-600 hover:bg-sky-500", `patch('${a.name}',{reach:'public'})`)
+              : btn("make private", "bg-slate-700 hover:bg-slate-600", `patch('${a.name}',{reach:'private'})`)) +
+            " " +
+            btn("logs", "bg-slate-800 hover:bg-slate-700", `showLogs('${a.name}')`);
+          rows.insertAdjacentHTML(
+            "beforeend",
+            `<tr class="hover:bg-slate-900/50">
+              <td class="px-4 py-3">
+                <a href="${a.url}" class="font-medium text-white hover:underline">${a.name}</a>
+                <div class="text-xs text-slate-500">${host}</div>
+              </td>
+              <td class="px-4 py-3"><span class="inline-flex items-center gap-2"><span class="h-2 w-2 rounded-full ${dot(a.status)}"></span>${a.status}</span></td>
+              <td class="px-4 py-3 text-slate-300">${a.reach}</td>
+              <td class="px-4 py-3 text-slate-300">${a.access}</td>
+              <td class="px-4 py-3 text-slate-400">${traffic}</td>
+              <td class="px-4 py-3 text-right">${actions}</td>
+            </tr>`,
+          );
+        }
+        document.getElementById("summary").textContent = `${apps.length} apps · ${ready} ready`;
+        document.getElementById("clock").textContent = new Date().toLocaleTimeString();
+      }
+
+      refresh();
+      setInterval(refresh, 4000);
+    </script>
+  </body>
+</html>

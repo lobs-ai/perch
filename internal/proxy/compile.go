@@ -32,9 +32,14 @@ type Options struct {
 	// Public reach (M7): apps on *.perch.dev arrive via the cloudflared tunnel.
 	PublicDomain string
 
-	// Access logging (M9).
-	AccessLog bool
+	// Observability (M9): the in-process dashboard's loopback port (home route)
+	// and the file Caddy writes JSON access logs to (for the metrics tailer).
+	DashboardPort int
+	AccessLogPath string
 }
+
+// accessLogger is the Caddy logger name the perch server's access logs flow to.
+const accessLogger = "http.log.access.perchaccess"
 
 func (o Options) httpPort() int {
 	if o.HTTPPort != 0 {
@@ -67,12 +72,8 @@ func (o Options) logLevel() string {
 //   - inbound X-Perch-* headers are stripped before any identity is injected.
 func Compile(apps []api.App, opts Options) ([]byte, error) {
 	cfg := map[string]any{
-		"admin": map[string]any{"disabled": true},
-		"logging": map[string]any{
-			"logs": map[string]any{
-				"default": map[string]any{"level": opts.logLevel()},
-			},
-		},
+		"admin":   map[string]any{"disabled": true},
+		"logging": buildLogging(opts),
 	}
 	if opts.StorageRoot != "" {
 		cfg["storage"] = map[string]any{
@@ -101,4 +102,21 @@ func Compile(apps []api.App, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("marshal caddy config: %w", err)
 	}
 	return b, nil
+}
+
+// buildLogging assembles Caddy's logging app: the quiet default logger, plus a
+// dedicated JSON access log (excluded from default) when a path is configured.
+func buildLogging(opts Options) map[string]any {
+	def := map[string]any{"level": opts.logLevel()}
+	logs := map[string]any{"default": def}
+	if opts.AccessLogPath != "" {
+		def["exclude"] = []any{accessLogger}
+		logs["perchaccess"] = map[string]any{
+			"level":   "INFO",
+			"include": []any{accessLogger},
+			"writer":  map[string]any{"output": "file", "filename": opts.AccessLogPath},
+			"encoder": map[string]any{"format": "json"},
+		}
+	}
+	return map[string]any{"logs": logs}
 }

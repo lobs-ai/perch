@@ -50,6 +50,9 @@ func WildcardKeyPath() string  { return filepath.Join(CertDir(), "wildcard-key.p
 // AppLog returns the on-disk log path for an app's captured output.
 func AppLog(app string) string { return filepath.Join(LogDir(), app+".log") }
 
+// AccessLogPath is the JSON access log Caddy writes and the metrics tailer reads.
+func AccessLogPath() string { return filepath.Join(LogDir(), "access.log") }
+
 // EnsureDirs creates the directory tree perchd needs, with private perms
 // (0700) because secrets and the age key live underneath.
 func EnsureDirs() error {

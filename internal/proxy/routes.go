@@ -41,7 +41,13 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 			}
 		}
 	}
-	if len(routable) == 0 {
+	// The dashboard (home.<tld>) is an owner-only route to the in-process
+	// server; it should be reachable even with zero registered apps.
+	var homeRoute map[string]any
+	if opts.DashboardPort != 0 {
+		homeRoute = dashboardRoute(opts)
+	}
+	if len(routable) == 0 && homeRoute == nil {
 		return nil, nil, nil
 	}
 
@@ -60,23 +66,31 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 		return httpApp, nil, nil
 	}
 
-	routes := make([]any, 0, len(routable))
+	routes := make([]any, 0, len(routable)+1)
+	if homeRoute != nil {
+		routes = append(routes, homeRoute)
+	}
 	for _, a := range routable {
 		routes = append(routes, appRoute(a, opts))
 	}
 
+	perchServer := map[string]any{
+		"listen":          []any{listen(opts.httpsPort())},
+		"automatic_https": map[string]any{"disable": true}, // we manage certs + redirect
+		// With automatic_https off, Caddy only terminates TLS on a listener
+		// that has connection policies. The policy pins our loaded wildcard
+		// (by tag) as the cert for every SNI on this server.
+		"tls_connection_policies": []any{map[string]any{
+			"certificate_selection": map[string]any{"any_tag": []any{"perch-wildcard"}},
+		}},
+		"routes": routes,
+	}
+	if opts.AccessLogPath != "" {
+		perchServer["logs"] = map[string]any{"default_logger_name": "perchaccess"}
+	}
+
 	httpApp = map[string]any{"servers": map[string]any{
-		"perch": map[string]any{
-			"listen":          []any{listen(opts.httpsPort())},
-			"automatic_https": map[string]any{"disable": true}, // we manage certs + redirect
-			// With automatic_https off, Caddy only terminates TLS on a listener
-			// that has connection policies. The policy pins our loaded wildcard
-			// (by tag) as the cert for every SNI on this server.
-			"tls_connection_policies": []any{map[string]any{
-				"certificate_selection": map[string]any{"any_tag": []any{"perch-wildcard"}},
-			}},
-			"routes": routes,
-		},
+		"perch": perchServer,
 		"perch-http": map[string]any{
 			"listen":          []any{listen(opts.httpPort())},
 			"automatic_https": map[string]any{"disable": true},
@@ -125,6 +139,27 @@ func appRoute(a api.App, opts Options) map[string]any {
 		"match":    []any{map[string]any{"host": []any{host}}},
 		"handle":   handle,
 		"terminal": true,
+	}
+}
+
+// dashboardRoute is the owner-only home.<tld> route to the in-process
+// dashboard. It is gated like a private+me app, so only the owner (over
+// loopback, or via OIDC) reaches it.
+func dashboardRoute(opts Options) map[string]any {
+	gate := map[string]any{"handler": "perch_authz", "access": "me", "reach": reachPrivate}
+	if opts.OwnerEmail != "" {
+		gate["owner"] = opts.OwnerEmail
+	}
+	if opts.AuthBase != "" {
+		gate["auth_base"] = opts.AuthBase
+	}
+	return map[string]any{
+		"match":    []any{map[string]any{"host": []any{"home." + privateTLD(opts)}}},
+		"terminal": true,
+		"handle": []any{
+			gate,
+			reverseProxyHandler(opts.DashboardPort),
+		},
 	}
 }
 
