@@ -22,5 +22,6 @@ func cmdStatus(args []string) error {
 	caddy := h.Caddy
 	fmt.Printf("perchd up — %d apps, %d running, caddy %s (v%s, up %s, pid %d)\n",
 		h.Apps, h.Running, caddy, h.Version, h.Uptime, h.PID)
+	fmt.Printf("dashboard: %s\n", dashboardURL(h.HTTPSPort))
 	return nil
 }

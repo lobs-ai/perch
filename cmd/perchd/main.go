@@ -188,7 +188,8 @@ func run() error {
 	go agg.Tail(config.AccessLogPath(), stopMetrics)
 	defer close(stopMetrics)
 
-	dashSrv := &http.Server{Handler: dashboard.Handler(ctrl, agg), ReadHeaderTimeout: 10 * time.Second}
+	dashInfo := dashboard.Info{Version: version, Started: time.Now()}
+	dashSrv := &http.Server{Handler: dashboard.Handler(ctrl, agg, dashInfo), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := dashSrv.Serve(dashLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Warn("dashboard server stopped", "err", err)

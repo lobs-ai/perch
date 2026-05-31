@@ -8,13 +8,14 @@ import "time"
 
 // Health is returned by GET /v1/health (CLI verb: status).
 type Health struct {
-	OK      bool   `json:"ok"`
-	Version string `json:"version"`
-	Apps    int    `json:"apps"`
-	Running int    `json:"running"`
-	Caddy   string `json:"caddy"` // "ok" | "down" | error text
-	Uptime  string `json:"uptime"`
-	PID     int    `json:"pid"`
+	OK        bool   `json:"ok"`
+	Version   string `json:"version"`
+	Apps      int    `json:"apps"`
+	Running   int    `json:"running"`
+	Caddy     string `json:"caddy"` // "ok" | "down" | error text
+	Uptime    string `json:"uptime"`
+	PID       int    `json:"pid"`
+	HTTPSPort int    `json:"https_port"` // edge HTTPS port (443, or a high port in dev mode)
 }
 
 // App is the canonical wire + storage record for a registered app. The

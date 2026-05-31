@@ -20,13 +20,16 @@ These are load-bearing. Breaking one is a security bug, not a style nit.
 
 ## Architecture
 
-- **`perch` (CLI)** — argument parsing, talks to `perchd` over a local socket. Subcommands: `start/stop/restart/status` (daemon), `new`, `up`, `down`, `publish`, `share`, `private`, `secrets`, `token`, `ls`, `logs`, `open`, `doctor`.
+- **`perch` (CLI)** — argument parsing, talks to `perchd` over a local socket. Subcommands: `start/stop/restart/status` (daemon, via `bin/perch`), `new`, `up`, `down`, `restart <app>`, `rm`, `publish`, `share`, `private`, `bind`, `secrets`, `token`, `ls`, `logs`, `open`, `doctor`, `backup`, and `i` (interactive menu). On a terminal, bare `perch` opens the interactive menu; piped/scripted it prints help. Interactive helpers live in `prompt.go`/`interactive.go`.
 - **`perchd` (daemon)** — embeds Caddy as a library and owns:
   - **registry** — sqlite: apps, their `perch.toml` policies, assigned ports, status.
   - **policy compiler** — turns `reach × access` into concrete Caddy routes, listeners, cert sources, and forward-auth rules.
   - **supervisor** — starts/stops/health-checks app processes and Docker containers; allocates a free loopback port and passes it via `$PORT`; captures logs.
   - **secrets** — resolves SOPS+age scopes for an app and injects them as env at start.
   - **proxy** — programs the embedded Caddy in-process from the compiled policy.
+  - **metrics** — tails Caddy's JSON access log into per-app traffic counters (best-effort, in-memory).
+  - **activator** — loopback front door for lazy start: stopped apps are routed here and woken on first request.
+  - **dashboard** — the owner-only admin home page at `home.<private-tld>`. A *thin view* over the control plane: it drives the same `Control` methods the CLI does (via the `dashboard.Server` interface) and holds no state of its own. The doctor check set is assembled once in `Control.Doctor()` so the CLI and dashboard never diverge.
 
 **Request flow:** client → Caddy (TLS terminate / tunnel ingress) → forward-auth (oauth2-proxy for web, `whois` for tailnet) → strip+inject `X-Perch-*` → `127.0.0.1:PORT` supervised app. See the diagram in `README.md`.
 
@@ -62,16 +65,28 @@ perch/
 ├── bin/perch                 # single entry CLI (thin; dispatches to cmd/perch)
 ├── cmd/
 │   ├── perch/                # CLI entrypoint
-│   └── perchd/               # daemon entrypoint (embeds Caddy)
+│   └── perchd/               # daemon entrypoint (embeds Caddy; wires everything)
 ├── internal/
-│   ├── registry/            # sqlite: apps, policies, ports, status
+│   ├── api/                 # CLI↔daemon wire types + unix-socket client (/v1)
+│   ├── cli/                 # subcommands + interactive menu (prompt/interactive.go)
+│   ├── config/              # paths + well-known constants ($PERCH_HOME)
+│   ├── daemon/              # /v1 HTTP API + Control (orchestration core)
+│   ├── registry/            # sqlite: apps, policies, ports, status, tokens
 │   ├── policy/              # reach × access schema + compile to mechanism
-│   ├── proxy/               # program embedded Caddy routes
-│   ├── auth/                # oauth2-proxy + tailscale whois glue, header contract
+│   ├── proxy/               # program embedded Caddy routes (+ authz/ module)
+│   ├── authz/               # the access decision (authn ≠ authz)
+│   ├── auth/                # oauth2-proxy + Google OIDC glue, header contract
+│   ├── tailnet/             # Tailscale status + whois identity
+│   ├── cloudflare/          # cloudflared tunnel (public reach ingress)
 │   ├── secrets/             # SOPS + age resolve/inject
+│   ├── token/               # service-token mint/hash
 │   ├── supervisor/          # process + docker lifecycle, $PORT, health, logs
-│   └── detect/              # stack autodetection (node/python/static/docker)
-├── templates/               # `perch new` templates + shared design kit
+│   ├── detect/              # stack autodetection (node/python/static/docker)
+│   ├── scaffold/            # `perch new` templates (embedded) + writer
+│   ├── metrics/             # access-log → per-app traffic counters
+│   ├── activator/           # lazy-start front door
+│   ├── doctor/              # read-only environment checks + fix hints
+│   └── dashboard/           # owner-only admin home page (embedded SPA + JSON API)
 ├── README.md
 ├── AGENTS.md
 └── CLAUDE.md
@@ -79,12 +94,13 @@ perch/
 
 ## Build / test / run
 
-The `bin/perch` entry is the project's single lifecycle script (per the project-wide `bin/` convention).
+The `bin/perch` entry is the project's single lifecycle script (per the project-wide `bin/` convention); `bin/build` is the canonical builder it delegates to.
 
 ```bash
-go build ./...                # build everything
-go test ./...                 # run tests
-bin/perch start [--build]      # start perchd (+ embedded Caddy)
+bin/build                      # rebuild perch + perchd into $PERCH_HOME/bin
+bin/build --all                # also `go build ./...` (compile every package)
+bin/build --check              # build, then `go vet ./...` and `go test ./...`
+bin/perch start [--build]      # start perchd (+ embedded Caddy); --build rebuilds first
 bin/perch restart              # stop + rebuild + start
 bin/perch status               # is the daemon up? what's running?
 bin/perch stop                 # clean shutdown
@@ -101,7 +117,9 @@ bin/perch doctor               # verify one-time bootstrap (dns, certs, tunnel, 
 
 ## Status & next step
 
-Design complete; no code yet. Next: scaffold the **spine** (roadmap step 1 in `README.md`) — `perch` ↔ `perchd`, registry, autodetect, supervisor, embedded Caddy, `private` reach end-to-end — before layering secrets, auth, and the other reaches.
+**Built through M10**, plus an ease-of-use layer: the spine, secrets, auth, all three reaches (private/tailnet/public) with multi-binding, scaffolding, access-log metrics, lazy start / idle-out / backup, the owner-only **dashboard** at `home.perch.test`, and an **interactive CLI** (`perch i`). `go build ./...` and `go test ./...` are green.
+
+When extending the UX, keep the two front doors in sync: a new capability is a `Control` method, exposed as both a `perch` subcommand and (where it makes sense) a `dashboard.Server` method + endpoint + tab control — not a parallel code path. The dashboard stays a thin view; orchestration lives in `Control`.
 
 ## Glossary
 

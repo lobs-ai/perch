@@ -5,114 +5,672 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>perch · home</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      :root { color-scheme: dark; }
+      body { font-feature-settings: "cv05", "ss01"; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      .pulse { animation: pulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+      @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+      details > summary { list-style: none; cursor: pointer; }
+      details > summary::-webkit-details-marker { display: none; }
+      [data-tab-panel] { display: none; }
+      [data-tab-panel].active { display: block; }
+      .tab-link.active { color: #fff; background: #1e293b; }
+    </style>
   </head>
-  <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
-    <div class="mx-auto max-w-5xl px-6 py-10">
-      <header class="mb-8 flex items-center justify-between">
-        <div>
-          <h1 class="text-2xl font-bold">perch</h1>
-          <p class="text-sm text-slate-400">your lab, one screen · <span id="who" class="text-slate-300"></span></p>
+  <body class="min-h-screen bg-slate-950 text-slate-200 antialiased">
+    <!-- top bar -->
+    <header class="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center gap-4 px-6 py-3">
+        <a href="#overview" class="flex items-center gap-2">
+          <span class="grid h-8 w-8 place-items-center rounded-lg bg-emerald-500/15 text-lg">🪺</span>
+          <span class="text-lg font-bold tracking-tight text-white">perch</span>
+        </a>
+        <nav class="ml-2 flex items-center gap-1 text-sm">
+          <a href="#overview" data-tab="overview" class="tab-link rounded-md px-3 py-1.5 text-slate-400 hover:text-slate-100">Overview</a>
+          <a href="#apps" data-tab="apps" class="tab-link rounded-md px-3 py-1.5 text-slate-400 hover:text-slate-100">Apps</a>
+          <a href="#setup" data-tab="setup" class="tab-link rounded-md px-3 py-1.5 text-slate-400 hover:text-slate-100">Setup</a>
+          <a href="#secrets" data-tab="secrets" class="tab-link rounded-md px-3 py-1.5 text-slate-400 hover:text-slate-100">Secrets</a>
+          <a href="#guide" data-tab="guide" class="tab-link rounded-md px-3 py-1.5 text-slate-400 hover:text-slate-100">Guide</a>
+        </nav>
+        <div class="ml-auto flex items-center gap-3 text-xs text-slate-400">
+          <span id="daemonPill" class="inline-flex items-center gap-2 rounded-full border border-slate-800 px-3 py-1">
+            <span class="h-2 w-2 rounded-full bg-slate-600"></span><span id="daemonText">connecting…</span>
+          </span>
         </div>
-        <div class="text-right text-xs text-slate-500">
-          <div id="summary"></div>
-          <div id="clock"></div>
-        </div>
-      </header>
-
-      <div class="overflow-hidden rounded-xl border border-slate-800">
-        <table class="w-full text-sm">
-          <thead class="bg-slate-900 text-left text-xs uppercase tracking-wide text-slate-400">
-            <tr>
-              <th class="px-4 py-3">App</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Reach</th>
-              <th class="px-4 py-3">Access</th>
-              <th class="px-4 py-3">Traffic</th>
-              <th class="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="rows" class="divide-y divide-slate-800"></tbody>
-        </table>
       </div>
+    </header>
 
-      <div id="logs" class="mt-6 hidden rounded-xl border border-slate-800 bg-black/40">
-        <div class="flex items-center justify-between border-b border-slate-800 px-4 py-2 text-xs text-slate-400">
-          <span id="logsTitle">logs</span>
-          <button onclick="closeLogs()" class="text-slate-500 hover:text-slate-200">close ✕</button>
+    <main class="mx-auto max-w-6xl px-6 py-8">
+      <!-- ===================== OVERVIEW ===================== -->
+      <section data-tab-panel="overview">
+        <div class="mb-6 flex items-end justify-between">
+          <div>
+            <h1 class="text-2xl font-bold text-white">Your lab, one screen</h1>
+            <p class="text-sm text-slate-400">Everything perch is running, and what's left to set up.</p>
+          </div>
+          <button onclick="App.refreshAll()" class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">↻ refresh</button>
         </div>
-        <pre id="logsBody" class="max-h-80 overflow-auto px-4 py-3 text-xs text-slate-300"></pre>
-      </div>
-    </div>
+
+        <!-- stat cards -->
+        <div id="statCards" class="grid grid-cols-2 gap-4 sm:grid-cols-4"></div>
+
+        <!-- first-run / reach readiness -->
+        <div class="mt-6 grid gap-4 lg:grid-cols-3">
+          <div class="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+            <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">Reach readiness</h2>
+            <div id="reachTiles" class="grid gap-3 sm:grid-cols-3"></div>
+            <p class="mt-3 text-xs text-slate-500">Tailnet reach also needs Tailscale running on this machine. Fix any gaps in <a href="#setup" class="text-sky-400 hover:underline">Setup</a>.</p>
+          </div>
+          <div id="nextSteps" class="rounded-xl border border-slate-800 bg-slate-900/40 p-5"></div>
+        </div>
+
+        <!-- recent apps -->
+        <div class="mt-6 rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Apps</h2>
+            <a href="#apps" class="text-xs text-sky-400 hover:underline">manage →</a>
+          </div>
+          <div id="overviewApps" class="text-sm text-slate-400">loading…</div>
+        </div>
+      </section>
+
+      <!-- ===================== APPS ===================== -->
+      <section data-tab-panel="apps">
+        <div class="mb-6 flex items-end justify-between">
+          <div>
+            <h1 class="text-2xl font-bold text-white">Apps</h1>
+            <p class="text-sm text-slate-400">Live status, traffic, policy, logs and tokens — per app.</p>
+          </div>
+          <button onclick="App.toggleAddApp()" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">+ Add app</button>
+        </div>
+
+        <!-- add-app form -->
+        <div id="addAppForm" class="mb-6 hidden rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+          <h2 class="mb-1 text-sm font-semibold text-white">Bring a folder online</h2>
+          <p class="mb-4 text-xs text-slate-400">Same as <span class="mono text-slate-300">perch up</span>. The path is read on this machine (where perchd runs). New apps are <span class="text-emerald-400">private · me</span> unless you change them.</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-xs text-slate-400">Project directory (absolute path)
+              <input id="newDir" placeholder="/Users/you/projects/whatever" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-600" />
+            </label>
+            <label class="block text-xs text-slate-400">Name (optional, defaults to folder)
+              <input id="newName" placeholder="whatever" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-600" />
+            </label>
+            <label class="block text-xs text-slate-400">Reach
+              <select id="newReach" class="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
+                <option value="">private (default)</option>
+                <option value="tailnet">tailnet</option>
+                <option value="public">public</option>
+              </select>
+            </label>
+            <label class="block text-xs text-slate-400">Access
+              <select id="newAccess" class="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
+                <option value="">derive from reach (safe default)</option>
+                <option value="me">me</option>
+                <option value="allowlist">allowlist</option>
+                <option value="tailnet">tailnet</option>
+                <option value="service-token">service-token</option>
+                <option value="open">open</option>
+              </select>
+            </label>
+          </div>
+          <div class="mt-4 flex gap-2">
+            <button onclick="App.createApp()" class="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500">Bring online</button>
+            <button onclick="App.toggleAddApp()" class="rounded-md border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
+          </div>
+        </div>
+
+        <div id="appList" class="space-y-4"></div>
+      </section>
+
+      <!-- ===================== SETUP ===================== -->
+      <section data-tab-panel="setup">
+        <div class="mb-6 flex items-end justify-between">
+          <div>
+            <h1 class="text-2xl font-bold text-white">Setup</h1>
+            <p class="text-sm text-slate-400">One-time bootstrap. perch never changes your system for you — it shows the command to run.</p>
+          </div>
+          <button onclick="App.loadDoctor()" class="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">↻ re-check</button>
+        </div>
+        <div id="doctorSummary" class="mb-4"></div>
+        <div id="doctorList" class="space-y-2"></div>
+        <p class="mt-5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-300/90">⚠ Review each command before running. Steps marked <span class="mono">sudo</span> change system state; account steps (Google OAuth, Cloudflare) touch external services.</p>
+      </section>
+
+      <!-- ===================== SECRETS ===================== -->
+      <section data-tab-panel="secrets">
+        <div class="mb-6">
+          <h1 class="text-2xl font-bold text-white">Secrets</h1>
+          <p class="text-sm text-slate-400">Encrypted at rest (SOPS + age), injected as env at app start. Values are write-only here — they're never shown back or logged.</p>
+        </div>
+
+        <div class="mb-6 rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+          <h2 class="mb-3 text-sm font-semibold text-white">Add / update a secret</h2>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <label class="block text-xs text-slate-400">Scope
+              <input id="secScope" list="scopeHints" placeholder="global" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-600" />
+              <datalist id="scopeHints">
+                <option value="global"></option><option value="oauth"></option><option value="cloudflare"></option>
+              </datalist>
+            </label>
+            <label class="block text-xs text-slate-400">Key
+              <input id="secKey" placeholder="OPENAI_API_KEY" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-600" />
+            </label>
+            <label class="block text-xs text-slate-400">Value
+              <input id="secVal" type="password" placeholder="••••••••" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-600" />
+            </label>
+          </div>
+          <button onclick="App.setSecret()" class="mt-4 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500">Save secret</button>
+        </div>
+
+        <div id="secretList" class="space-y-4"></div>
+
+        <div class="mt-6 grid gap-3 sm:grid-cols-2">
+          <div class="rounded-lg border border-slate-800 bg-slate-900/30 p-4 text-xs text-slate-400">
+            <div class="mb-1 font-semibold text-slate-200">Scope <span class="mono text-sky-300">oauth</span> — Google SSO</div>
+            Needs <span class="mono">CLIENT_ID</span>, <span class="mono">CLIENT_SECRET</span>, <span class="mono">COOKIE_SECRET</span>. Required for <span class="mono">me</span>/<span class="mono">allowlist</span> access on tailnet/public.
+          </div>
+          <div class="rounded-lg border border-slate-800 bg-slate-900/30 p-4 text-xs text-slate-400">
+            <div class="mb-1 font-semibold text-slate-200">Scope <span class="mono text-sky-300">cloudflare</span> — public reach</div>
+            Needs <span class="mono">TUNNEL_TOKEN</span> from your Cloudflare named tunnel. Required to publish apps to <span class="mono">*.perch.dev</span>.
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== GUIDE ===================== -->
+      <section data-tab-panel="guide">
+        <div class="mb-6">
+          <h1 class="text-2xl font-bold text-white">Guide</h1>
+          <p class="text-sm text-slate-400">How perch thinks, and the commands to drive it.</p>
+        </div>
+
+        <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+          <h2 class="text-base font-semibold text-white">One idea: policy = reach × access</h2>
+          <p class="mt-1 text-sm text-slate-400">There aren't three hosting stacks — there's one control plane. Every app carries a policy. <b class="text-slate-200">Reach</b> is how far it's exposed; <b class="text-slate-200">access</b> is who gets through. <b class="text-emerald-400">Safe by default:</b> a new app is <span class="mono">private · me</span> — a local HTTPS URL only you can open.</p>
+          <div class="mt-4 grid gap-4 md:grid-cols-2">
+            <div>
+              <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">reach — where it's announced</div>
+              <table class="w-full text-sm">
+                <tbody class="divide-y divide-slate-800">
+                  <tr><td class="py-2 mono text-emerald-400">private</td><td class="py-2 text-slate-300">name.perch.test · loopback + mkcert</td></tr>
+                  <tr><td class="py-2 mono text-sky-400">tailnet</td><td class="py-2 text-slate-300">name.*.ts.net · your devices</td></tr>
+                  <tr><td class="py-2 mono text-fuchsia-400">public</td><td class="py-2 text-slate-300">name.perch.dev · Cloudflare tunnel</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">access — who gets through</div>
+              <table class="w-full text-sm">
+                <tbody class="divide-y divide-slate-800">
+                  <tr><td class="py-2 mono">me</td><td class="py-2 text-slate-300">Google login, your email</td></tr>
+                  <tr><td class="py-2 mono">allowlist</td><td class="py-2 text-slate-300">Google login, listed emails</td></tr>
+                  <tr><td class="py-2 mono">tailnet</td><td class="py-2 text-slate-300">Tailscale identity, no prompt</td></tr>
+                  <tr><td class="py-2 mono">service-token</td><td class="py-2 text-slate-300">signed bearer token</td></tr>
+                  <tr><td class="py-2 mono">open</td><td class="py-2 text-slate-300">no auth (always explicit)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-5 grid gap-5 lg:grid-cols-2">
+          <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+            <h2 class="mb-3 text-base font-semibold text-white">Quickstart</h2>
+            <ol id="quickstart" class="space-y-3 text-sm"></ol>
+          </div>
+          <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+            <h2 class="mb-3 text-base font-semibold text-white">CLI cheatsheet</h2>
+            <div id="cheatsheet" class="space-y-3 text-sm"></div>
+            <p class="mt-4 rounded-lg bg-slate-800/60 p-3 text-xs text-slate-400">New to the CLI? Run <span class="mono text-emerald-300">perch i</span> for an interactive menu — pick an app and act on it without memorising flags.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- toast -->
+    <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2"></div>
 
     <script>
-      const dot = (s) =>
-        ({ ready: "bg-emerald-400", starting: "bg-amber-400", unhealthy: "bg-orange-400", crashed: "bg-red-500" }[s] || "bg-slate-600");
+      // ---- tiny helpers --------------------------------------------------
+      const $ = (s, el = document) => el.querySelector(s);
+      const h = (str) => String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const host = (url) => String(url || "").replace(/^https?:\/\//, "");
+      // Metric keys are port-stripped (the access-log tailer drops :port), so use
+      // this when looking up traffic for a URL that may carry a dev-mode port.
+      const hostNoPort = (url) => host(url).replace(/:\d+$/, "");
 
-      async function patch(name, body) {
-        await fetch(`/api/apps/${name}/policy`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
+      async function api(method, path, body) {
+        const opts = { method, headers: {} };
+        if (body !== undefined) { opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
+        const r = await fetch(path, opts);
+        const text = await r.text();
+        if (!r.ok) throw new Error(text || r.statusText);
+        return text ? JSON.parse(text) : null;
+      }
+
+      function toast(msg, kind = "ok") {
+        const colors = { ok: "bg-emerald-600", err: "bg-red-600", info: "bg-slate-700" };
+        const el = document.createElement("div");
+        el.className = `pointer-events-auto mb-2 rounded-lg ${colors[kind] || colors.info} px-4 py-2 text-sm text-white shadow-lg`;
+        el.textContent = msg;
+        $("#toast").appendChild(el);
+        setTimeout(() => { el.style.transition = "opacity .4s"; el.style.opacity = "0"; setTimeout(() => el.remove(), 400); }, 2600);
+      }
+
+      function copyBtn(text, label = "copy") {
+        const id = "c" + Math.random().toString(36).slice(2);
+        setTimeout(() => {
+          const b = document.getElementById(id);
+          if (b) b.onclick = () => { navigator.clipboard.writeText(text).then(() => toast("copied")); };
         });
-        refresh();
+        return `<button id="${id}" class="shrink-0 rounded border border-slate-600 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700">${label}</button>`;
+      }
+      function cmd(text) {
+        return `<div class="flex items-center gap-2 rounded-md border border-slate-700 bg-slate-950 px-3 py-2">
+          <code class="mono flex-1 overflow-x-auto whitespace-nowrap text-xs text-emerald-300">${h(text)}</code>${copyBtn(text)}</div>`;
       }
 
-      async function showLogs(name) {
-        document.getElementById("logs").classList.remove("hidden");
-        document.getElementById("logsTitle").textContent = `logs · ${name}`;
-        const r = await fetch(`/api/apps/${name}/logs`);
-        document.getElementById("logsBody").textContent = await r.text();
-      }
-      function closeLogs() {
-        document.getElementById("logs").classList.add("hidden");
-      }
+      const dot = (s) => ({ ready: "bg-emerald-400", starting: "bg-amber-400 pulse", unhealthy: "bg-orange-400", crashed: "bg-red-500" }[s] || "bg-slate-600");
+      const reachColor = (r) => ({ private: "text-emerald-300 bg-emerald-500/10", tailnet: "text-sky-300 bg-sky-500/10", public: "text-fuchsia-300 bg-fuchsia-500/10" }[r] || "text-slate-300 bg-slate-700/40");
+      const badge = (txt, cls) => `<span class="rounded px-2 py-0.5 text-[11px] font-medium ${cls}">${h(txt)}</span>`;
 
-      function btn(label, cls, onclick) {
-        return `<button onclick="${onclick}" class="rounded px-2 py-1 text-xs ${cls}">${label}</button>`;
-      }
+      // ---- app namespace -------------------------------------------------
+      const App = {
+        open: { editor: null, logs: null, tokens: null }, // app name with an open drawer (pause refresh)
+        paused() { return this.open.editor || this.open.logs || this.open.tokens || !$("#addAppForm").classList.contains("hidden"); },
 
-      async function refresh() {
-        const [apps, metrics] = await Promise.all([
-          fetch("/api/apps").then((r) => r.json()),
-          fetch("/api/metrics").then((r) => r.json()).catch(() => ({})),
-        ]);
-        const rows = document.getElementById("rows");
-        rows.innerHTML = "";
-        let ready = 0;
-        for (const a of apps) {
-          if (a.status === "ready") ready++;
-          const host = a.url.replace(/^https?:\/\//, "");
-          const m = metrics[host] || { requests: 0, avg_ms: 0 };
-          const traffic = m.requests
-            ? `${m.requests} req · ${m.avg_ms.toFixed(0)}ms`
-            : "<span class='text-slate-600'>—</span>";
-          const actions =
-            (a.reach === "private"
-              ? btn("publish", "bg-sky-600 hover:bg-sky-500", `patch('${a.name}',{reach:'public'})`)
-              : btn("make private", "bg-slate-700 hover:bg-slate-600", `patch('${a.name}',{reach:'private'})`)) +
-            " " +
-            btn("logs", "bg-slate-800 hover:bg-slate-700", `showLogs('${a.name}')`);
-          rows.insertAdjacentHTML(
-            "beforeend",
-            `<tr class="hover:bg-slate-900/50">
-              <td class="px-4 py-3">
-                <a href="${a.url}" class="font-medium text-white hover:underline">${a.name}</a>
-                <div class="text-xs text-slate-500">${host}</div>
-              </td>
-              <td class="px-4 py-3"><span class="inline-flex items-center gap-2"><span class="h-2 w-2 rounded-full ${dot(a.status)}"></span>${a.status}</span></td>
-              <td class="px-4 py-3 text-slate-300">${a.reach}</td>
-              <td class="px-4 py-3 text-slate-300">${a.access}</td>
-              <td class="px-4 py-3 text-slate-400">${traffic}</td>
-              <td class="px-4 py-3 text-right">${actions}</td>
-            </tr>`,
-          );
-        }
-        document.getElementById("summary").textContent = `${apps.length} apps · ${ready} ready`;
-        document.getElementById("clock").textContent = new Date().toLocaleTimeString();
-      }
+        // ----- routing -----
+        route() {
+          const tab = (location.hash.replace("#", "") || "overview");
+          document.querySelectorAll("[data-tab-panel]").forEach((p) => p.classList.toggle("active", p.dataset.tabPanel === tab));
+          document.querySelectorAll(".tab-link").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
+          if (tab === "setup") this.loadDoctor();
+          if (tab === "secrets") this.loadSecrets();
+        },
 
-      refresh();
-      setInterval(refresh, 4000);
+        // ----- overview -----
+        async loadOverview() {
+          let o;
+          try { o = await api("GET", "/api/overview"); } catch (e) { this.setDaemon(false); return; }
+          this.setDaemon(true, o);
+
+          const pct = o.setup.total ? Math.round((o.setup.passed / o.setup.total) * 100) : 0;
+          const card = (label, value, sub, accent) => `
+            <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+              <div class="text-3xl font-bold ${accent || "text-white"}">${value}</div>
+              <div class="mt-1 text-xs uppercase tracking-wide text-slate-500">${label}</div>
+              <div class="text-xs text-slate-400">${sub}</div>
+            </div>`;
+          $("#statCards").innerHTML =
+            card("Apps", o.apps, o.apps === 1 ? "registered" : "registered") +
+            card("Running", o.running, "ready now", "text-emerald-400") +
+            card("Requests", o.traffic.requests, `${o.traffic.active_hosts} active · ${o.traffic.status_5xx} 5xx`, "text-sky-400") +
+            card("Setup", pct + "%", `${o.setup.passed}/${o.setup.total} checks`, pct === 100 ? "text-emerald-400" : "text-amber-400");
+
+          // reach readiness tiles
+          const c = o.setup.checks || {};
+          const all = (...names) => names.every((n) => c[n]);
+          const tile = (title, sub, ok) => `
+            <div class="rounded-lg border ${ok ? "border-emerald-500/30 bg-emerald-500/5" : "border-slate-700 bg-slate-900/40"} p-3">
+              <div class="flex items-center gap-2 text-sm font-medium text-slate-100">
+                <span class="h-2 w-2 rounded-full ${ok ? "bg-emerald-400" : "bg-slate-600"}"></span>${title}</div>
+              <div class="mt-1 text-xs ${ok ? "text-emerald-300/80" : "text-slate-500"}">${ok ? "ready" : sub}</div>
+            </div>`;
+          $("#reachTiles").innerHTML =
+            tile("Local HTTPS", "needs DNS + mkcert", all("wildcard-cert", "mkcert-ca", "resolver", "dnsmasq-config", "caddy")) +
+            tile("Google SSO", "needs oauth scope", all("oauth-client")) +
+            tile("Public reach", "needs CF tunnel", all("cf-tunnel", "cloudflared"));
+
+          // next steps
+          const failing = Object.entries(c).filter(([, ok]) => !ok).map(([n]) => n);
+          let next = "";
+          if (o.apps === 0) {
+            next = `<h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Get started</h2>
+              <p class="mb-3 text-sm text-slate-400">No apps yet. Scaffold one or bring a folder online:</p>
+              ${cmd("perch new myapp --template node")}<div class="h-2"></div>${cmd("cd myapp && perch up")}
+              <p class="mt-3 text-xs text-slate-500">Or hit <a href="#apps" class="text-sky-400 hover:underline">Apps → Add app</a>.</p>`;
+          } else if (failing.length) {
+            next = `<h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Next steps</h2>
+              <p class="mb-3 text-sm text-slate-400">${failing.length} setup check${failing.length > 1 ? "s" : ""} pending. Private+me works today; finish the rest to unlock tailnet & public.</p>
+              <a href="#setup" class="inline-block rounded-md bg-amber-600/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500">Open Setup →</a>`;
+          } else {
+            next = `<h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">All set</h2>
+              <p class="text-sm text-slate-400">Every check passes — private, tailnet and public reach are all available. 🎉</p>`;
+          }
+          $("#nextSteps").innerHTML = next;
+        },
+
+        setDaemon(up, o) {
+          const pill = $("#daemonPill"), txt = $("#daemonText");
+          const d = pill.firstElementChild;
+          if (!up) { d.className = "h-2 w-2 rounded-full bg-red-500"; txt.textContent = "daemon down"; return; }
+          const caddyOk = o.caddy === "ok";
+          d.className = "h-2 w-2 rounded-full " + (caddyOk ? "bg-emerald-400" : "bg-amber-400");
+          txt.textContent = `v${o.version} · up ${o.uptime} · caddy ${o.caddy}`;
+        },
+
+        async loadOverviewApps() {
+          let apps;
+          try { apps = await api("GET", "/api/apps"); } catch { return; }
+          const m = await api("GET", "/api/metrics").catch(() => ({}));
+          if (!apps.length) { $("#overviewApps").innerHTML = `<span class="text-slate-500">No apps registered.</span>`; return; }
+          $("#overviewApps").innerHTML = apps.map((a) => {
+            const st = m[hostNoPort(a.url)] || { requests: 0, avg_ms: 0 };
+            return `<div class="flex items-center gap-3 border-b border-slate-800/60 py-2 last:border-0">
+              <span class="h-2 w-2 rounded-full ${dot(a.status)}"></span>
+              <a href="${h(a.url)}" target="_blank" class="font-medium text-slate-100 hover:underline">${h(a.name)}</a>
+              ${badge(a.reach, reachColor(a.reach))}
+              <span class="text-xs text-slate-500">${h(a.access)}</span>
+              <span class="ml-auto text-xs text-slate-500">${st.requests ? `${st.requests} req · ${st.avg_ms.toFixed(0)}ms` : "—"}</span>
+            </div>`;
+          }).join("");
+        },
+
+        // ----- apps -----
+        toggleAddApp() {
+          $("#addAppForm").classList.toggle("hidden");
+        },
+        async createApp() {
+          const dir = $("#newDir").value.trim();
+          if (!dir) { toast("directory is required", "err"); return; }
+          const body = { dir, name: $("#newName").value.trim(), reach: $("#newReach").value, access: $("#newAccess").value };
+          try {
+            const a = await api("POST", "/api/apps", body);
+            toast(`${a.name} → ${host(a.url)}`);
+            $("#newDir").value = $("#newName").value = "";
+            this.toggleAddApp();
+            this.loadApps();
+          } catch (e) { toast(e.message, "err"); }
+        },
+
+        async loadApps() {
+          let apps, m = {};
+          try { apps = await api("GET", "/api/apps"); } catch (e) { $("#appList").innerHTML = `<div class="text-red-400">${h(e.message)}</div>`; return; }
+          m = await api("GET", "/api/metrics").catch(() => ({}));
+          if (!apps.length) {
+            $("#appList").innerHTML = `<div class="rounded-xl border border-dashed border-slate-700 p-10 text-center">
+              <p class="text-slate-300">No apps yet.</p>
+              <p class="mt-1 text-sm text-slate-500">Click <b>+ Add app</b> above, or run <span class="mono text-emerald-300">perch new myapp</span> in a terminal.</p>
+              <a href="#guide" class="mt-3 inline-block text-sm text-sky-400 hover:underline">See the guide →</a></div>`;
+            return;
+          }
+          $("#appList").innerHTML = apps.map((a) => this.appCard(a, m[hostNoPort(a.url)])).join("");
+          // re-open any drawer that was open before refresh
+          for (const kind of ["editor", "logs", "tokens"]) {
+            if (this.open[kind]) { const el = document.getElementById(`${kind}-${this.open[kind]}`); if (el) el.classList.remove("hidden"); }
+          }
+          if (this.open.logs) this.refreshLogs(this.open.logs);
+          if (this.open.tokens) this.refreshTokens(this.open.tokens);
+        },
+
+        appCard(a, st) {
+          st = st || { requests: 0, avg_ms: 0, status_2xx: 0, status_3xx: 0, status_4xx: 0, status_5xx: 0 };
+          const total = st.requests || 0;
+          const seg = (n, cls) => total ? `<span class="${cls}" style="width:${(n / total) * 100}%"></span>` : "";
+          const bar = total ? `<div class="flex h-1.5 w-28 overflow-hidden rounded-full bg-slate-800">
+              ${seg(st.status_2xx, "bg-emerald-500")}${seg(st.status_3xx, "bg-sky-500")}${seg(st.status_4xx, "bg-amber-500")}${seg(st.status_5xx, "bg-red-500")}</div>` : `<span class="text-slate-600">—</span>`;
+          const running = ["ready", "starting", "unhealthy"].includes(a.status);
+          const toggle = running
+            ? `<button onclick="App.action('${a.name}','down')" class="rounded px-2.5 py-1 text-xs bg-slate-700 hover:bg-slate-600">Stop</button>`
+            : `<button onclick="App.action('${a.name}','up')" class="rounded px-2.5 py-1 text-xs bg-emerald-600 hover:bg-emerald-500">Start</button>`;
+          const allow = (a.allow || []).length ? `<div class="mt-1 text-xs text-slate-500">allow: ${(a.allow || []).map(h).join(", ")}</div>` : "";
+
+          return `<div class="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="h-2.5 w-2.5 rounded-full ${dot(a.status)}"></span>
+              <a href="${h(a.url)}" target="_blank" class="text-lg font-semibold text-white hover:underline">${h(a.name)}</a>
+              <span class="mono text-xs text-slate-500">${h(host(a.url))}</span>
+              ${badge(a.reach, reachColor(a.reach))}
+              ${badge(a.access, "bg-slate-700/50 text-slate-300")}
+              ${a.reauth ? badge("reauth " + a.reauth, "bg-amber-500/10 text-amber-300") : ""}
+              ${(a.bindings && a.bindings.length > 1) ? badge("multi: " + a.bindings.join("+"), "bg-indigo-500/10 text-indigo-300") : ""}
+              <span class="ml-auto text-xs text-slate-400">${a.status}</span>
+            </div>
+            ${allow}
+            <div class="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-400">
+              <span class="flex items-center gap-2">traffic ${bar}</span>
+              <span>${total} req</span>
+              <span>${st.avg_ms ? st.avg_ms.toFixed(0) + "ms avg" : "—"}</span>
+              ${st.last_status ? `<span>last ${st.last_status}</span>` : ""}
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <a href="${h(a.url)}" target="_blank" class="rounded px-2.5 py-1 text-xs bg-sky-600 hover:bg-sky-500">Open ↗</a>
+              ${toggle}
+              <button onclick="App.action('${a.name}','restart')" class="rounded px-2.5 py-1 text-xs bg-slate-700 hover:bg-slate-600">Restart</button>
+              <button onclick="App.toggle('editor','${a.name}')" class="rounded px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700">Policy</button>
+              <button onclick="App.toggle('logs','${a.name}')" class="rounded px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700">Logs</button>
+              <button onclick="App.toggle('tokens','${a.name}')" class="rounded px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700">Tokens</button>
+              <button onclick="App.del('${a.name}')" class="ml-auto rounded px-2.5 py-1 text-xs text-red-400 hover:bg-red-500/10">Delete</button>
+            </div>
+            ${this.editor(a)}
+            <div id="logs-${a.name}" class="mt-3 hidden">
+              <pre id="logsbody-${a.name}" class="mono max-h-72 overflow-auto rounded-lg border border-slate-800 bg-black/50 p-3 text-xs text-slate-300">loading…</pre>
+            </div>
+            <div id="tokens-${a.name}" class="mt-3 hidden rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <div id="tokensbody-${a.name}" class="text-xs text-slate-400">loading…</div>
+            </div>
+          </div>`;
+        },
+
+        editor(a) {
+          const opt = (v, cur, vals) => vals.map((x) => `<option value="${x}" ${x === cur ? "selected" : ""}>${x}</option>`).join("");
+          return `<div id="editor-${a.name}" class="mt-3 hidden rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+            <div class="grid gap-3 sm:grid-cols-3">
+              <label class="block text-xs text-slate-400">reach
+                <select id="ed-reach-${a.name}" class="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100">${opt("reach", a.reach, ["private", "tailnet", "public"])}</select></label>
+              <label class="block text-xs text-slate-400">access
+                <select id="ed-access-${a.name}" class="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100">${opt("access", a.access, ["me", "allowlist", "tailnet", "service-token", "open"])}</select></label>
+              <label class="block text-xs text-slate-400">reauth (e.g. 5m, blank=off)
+                <input id="ed-reauth-${a.name}" value="${h(a.reauth || "")}" placeholder="off" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100" /></label>
+            </div>
+            <label class="mt-3 block text-xs text-slate-400">allowlist (comma-separated emails; used when access=allowlist)
+              <input id="ed-allow-${a.name}" value="${h((a.allow || []).join(', '))}" placeholder="amy@gmail.com, joe@x.com" class="mono mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100" /></label>
+            <div class="mt-3 flex gap-2">
+              <button onclick="App.savePolicy('${a.name}')" class="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500">Save policy</button>
+              <button onclick="App.toggle('editor','${a.name}')" class="rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">Close</button>
+            </div>
+          </div>`;
+        },
+
+        toggle(kind, name) {
+          const el = document.getElementById(`${kind}-${name}`);
+          const wasHidden = el.classList.contains("hidden");
+          // close others of the same kind
+          if (wasHidden) {
+            this.open[kind] = name;
+            el.classList.remove("hidden");
+            if (kind === "logs") this.refreshLogs(name);
+            if (kind === "tokens") this.refreshTokens(name);
+          } else {
+            this.open[kind] = null;
+            el.classList.add("hidden");
+          }
+        },
+
+        async action(name, action) {
+          try { await api("POST", `/api/apps/${encodeURIComponent(name)}/action/${action}`); toast(`${name}: ${action}`); this.loadApps(); }
+          catch (e) { toast(e.message, "err"); }
+        },
+        async del(name) {
+          if (!confirm(`Remove ${name}? This stops it and unregisters it.`)) return;
+          try { await api("DELETE", `/api/apps/${encodeURIComponent(name)}`); toast(`removed ${name}`); this.open = { editor: null, logs: null, tokens: null }; this.loadApps(); }
+          catch (e) { toast(e.message, "err"); }
+        },
+        async savePolicy(name) {
+          const reach = $(`#ed-reach-${name}`).value;
+          const access = $(`#ed-access-${name}`).value;
+          const reauth = $(`#ed-reauth-${name}`).value.trim();
+          const allow = $(`#ed-allow-${name}`).value.split(",").map((s) => s.trim()).filter(Boolean);
+          try {
+            await api("POST", `/api/apps/${encodeURIComponent(name)}/policy`, { reach, access, reauth, allow });
+            toast(`${name}: policy updated`);
+            this.open.editor = null;
+            this.loadApps();
+          } catch (e) { toast(e.message, "err"); }
+        },
+        async refreshLogs(name) {
+          const body = document.getElementById(`logsbody-${name}`);
+          if (!body) return;
+          try {
+            const r = await fetch(`/api/apps/${encodeURIComponent(name)}/logs`);
+            const t = await r.text();
+            body.textContent = r.ok ? (t || "(no output yet)") : t;
+            body.scrollTop = body.scrollHeight;
+          } catch (e) { body.textContent = e.message; }
+        },
+        async refreshTokens(name) {
+          const body = document.getElementById(`tokensbody-${name}`);
+          if (!body) return;
+          let toks;
+          try { toks = await api("GET", `/api/apps/${encodeURIComponent(name)}/tokens`); } catch (e) { body.innerHTML = `<span class="text-red-400">${h(e.message)}</span>`; return; }
+          const rows = toks.map((t) => `<div class="flex items-center gap-3 border-b border-slate-800/60 py-1.5 last:border-0">
+              <span class="mono text-slate-300">${h(t.id)}</span>
+              <span class="text-slate-500">${h(t.label || "—")}</span>
+              <span class="text-slate-600">${(t.created_at || "").slice(0, 10)}</span>
+              <span class="${t.revoked ? "text-red-400" : "text-emerald-400"}">${t.revoked ? "revoked" : "active"}</span>
+              ${t.revoked ? "" : `<button onclick="App.revokeToken('${name}','${t.id}')" class="ml-auto rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700">revoke</button>`}
+            </div>`).join("") || `<div class="text-slate-500">No tokens yet.</div>`;
+          body.innerHTML = `${rows}
+            <div class="mt-3 flex gap-2">
+              <input id="toklabel-${name}" placeholder="label (optional)" class="mono flex-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100" />
+              <button onclick="App.issueToken('${name}')" class="rounded-md bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500">Issue token</button>
+            </div>`;
+        },
+        async issueToken(name) {
+          const label = (document.getElementById(`toklabel-${name}`) || {}).value || "";
+          try {
+            const t = await api("POST", `/api/apps/${encodeURIComponent(name)}/tokens`, { label });
+            // Re-render the list first, then surface the one-time secret at the top.
+            await this.refreshTokens(name);
+            const body = document.getElementById(`tokensbody-${name}`);
+            if (!body) return;
+            const box = document.createElement("div");
+            box.className = "mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3";
+            box.innerHTML = `<div class="mb-1 text-xs text-emerald-300">Token issued — shown once. Use as <span class="mono">Authorization: Bearer …</span></div>
+              <div class="flex items-center gap-2"><code class="mono flex-1 overflow-x-auto whitespace-nowrap text-xs text-emerald-200">${h(t.secret)}</code>${copyBtn(t.secret)}</div>`;
+            body.prepend(box);
+          } catch (e) { toast(e.message, "err"); }
+        },
+        async revokeToken(name, id) {
+          try { await api("DELETE", `/api/apps/${encodeURIComponent(name)}/tokens/${encodeURIComponent(id)}`); toast("revoked"); this.refreshTokens(name); }
+          catch (e) { toast(e.message, "err"); }
+        },
+
+        // ----- setup / doctor -----
+        async loadDoctor() {
+          const list = $("#doctorList");
+          list.innerHTML = `<div class="text-slate-500">running checks…</div>`;
+          let rep;
+          try { rep = await api("GET", "/api/doctor"); } catch (e) { list.innerHTML = `<div class="text-red-400">${h(e.message)}</div>`; return; }
+          const passed = rep.checks.filter((c) => c.ok).length;
+          const total = rep.checks.length;
+          $("#doctorSummary").innerHTML = `<div class="flex items-center gap-3">
+            <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-800"><div class="h-full ${passed === total ? "bg-emerald-500" : "bg-amber-500"}" style="width:${(passed / total) * 100}%"></div></div>
+            <span class="text-sm text-slate-300">${passed}/${total} passing</span></div>`;
+          list.innerHTML = rep.checks.map((c) => `
+            <div class="rounded-lg border ${c.ok ? "border-slate-800" : "border-amber-500/30"} bg-slate-900/40 p-3">
+              <div class="flex items-center gap-3">
+                <span>${c.ok ? "✅" : "❌"}</span>
+                <span class="mono text-sm font-medium text-slate-100">${h(c.name)}</span>
+                <span class="text-xs text-slate-400">${h(c.detail)}</span>
+              </div>
+              ${!c.ok && c.fix ? `<div class="mt-2">${cmd(c.fix)}</div>` : ""}
+            </div>`).join("");
+        },
+
+        // ----- secrets -----
+        async loadSecrets() {
+          let refs;
+          try { refs = await api("GET", "/api/secrets"); } catch (e) { $("#secretList").innerHTML = `<div class="text-red-400">${h(e.message)}</div>`; return; }
+          if (!refs.length) { $("#secretList").innerHTML = `<div class="rounded-lg border border-dashed border-slate-700 p-6 text-center text-sm text-slate-500">No secrets yet. Add one above.</div>`; return; }
+          const byScope = {};
+          refs.forEach((r) => { (byScope[r.scope] = byScope[r.scope] || []).push(r.key); });
+          $("#secretList").innerHTML = Object.entries(byScope).sort().map(([scope, keys]) => `
+            <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+              <div class="mb-2 text-sm font-semibold text-white">scope <span class="mono text-sky-300">${h(scope)}</span></div>
+              <div class="space-y-1">${keys.sort().map((k) => `
+                <div class="flex items-center gap-3 border-b border-slate-800/60 py-1.5 last:border-0">
+                  <span class="mono text-sm text-slate-200">${h(k)}</span>
+                  <span class="text-xs text-slate-600">••••••••</span>
+                  <button onclick="App.delSecret('${encodeURIComponent(scope)}','${encodeURIComponent(k)}')" class="ml-auto rounded border border-slate-700 px-2 py-0.5 text-[11px] text-red-400 hover:bg-red-500/10">delete</button>
+                </div>`).join("")}</div>
+            </div>`).join("");
+        },
+        async setSecret() {
+          const scope = $("#secScope").value.trim() || "global";
+          const key = $("#secKey").value.trim();
+          const value = $("#secVal").value;
+          if (!key) { toast("key is required", "err"); return; }
+          try {
+            await api("PUT", `/api/secrets/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`, { value });
+            toast(`set ${key} in ${scope}`);
+            $("#secKey").value = $("#secVal").value = "";
+            this.loadSecrets();
+          } catch (e) { toast(e.message, "err"); }
+        },
+        async delSecret(scope, key) {
+          if (!confirm(`Delete ${decodeURIComponent(key)} from ${decodeURIComponent(scope)}?`)) return;
+          try { await api("DELETE", `/api/secrets/${scope}/${key}`); toast("deleted"); this.loadSecrets(); }
+          catch (e) { toast(e.message, "err"); }
+        },
+
+        // ----- guide -----
+        renderGuide() {
+          const step = (n, title, command, note) => `<li class="flex gap-3">
+            <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-800 text-xs text-slate-300">${n}</span>
+            <div class="flex-1"><div class="font-medium text-slate-200">${title}</div>
+            ${command ? `<div class="mt-1">${cmd(command)}</div>` : ""}${note ? `<div class="mt-1 text-xs text-slate-500">${note}</div>` : ""}</div></li>`;
+          $("#quickstart").innerHTML =
+            step(1, "Scaffold a project (or skip to step 2 with your own folder)", "perch new myapp --template node") +
+            step(2, "Bring it online — private HTTPS, only you", "cd myapp && perch up", "→ https://myapp.perch.test") +
+            step(3, "See everything", "perch ls") +
+            step(4, "Publish it (public URL, still only you can log in)", "perch publish myapp") +
+            step(5, "Share with a teammate", "perch share myapp --with amy@gmail.com");
+
+          const group = (title, items) => `<div><div class="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">${title}</div>
+            <div class="space-y-1">${items.map(([c, d]) => `<div class="flex items-baseline justify-between gap-3">
+              <code class="mono text-xs text-emerald-300">${h(c)}</code><span class="text-right text-xs text-slate-500">${h(d)}</span></div>`).join("")}</div></div>`;
+          $("#cheatsheet").innerHTML =
+            group("daemon (bin/perch)", [["start | stop | restart", "lifecycle"], ["status", "is it up?"], ["doctor", "check the environment"]]) +
+            group("apps", [["up [dir]", "register + start"], ["ls", "list apps"], ["down / restart <name>", "process control"], ["rm <name>", "unregister"], ["open <name>", "open in browser"], ["logs -f <name>", "follow output"]]) +
+            group("policy", [["publish <name>", "→ public"], ["share <name> --with …", "allowlist"], ["private <name>", "back to private"], ["bind <name> private tailnet", "multi-reach"]]) +
+            group("secrets & tokens", [["secrets set K=V --scope s", "store a secret"], ["token issue <app>", "mint a bearer token"]]) +
+            group("interactive", [["perch i", "interactive menu"]]);
+        },
+
+        // ----- lifecycle -----
+        refreshAll() {
+          this.loadOverview();
+          this.loadOverviewApps();
+          if (location.hash === "#apps" || location.hash === "") { if (!this.paused()) this.loadApps(); }
+        },
+        tick() {
+          // light auto-refresh; never clobber an open drawer/form
+          this.loadOverview();
+          const tab = location.hash.replace("#", "") || "overview";
+          if (tab === "overview") this.loadOverviewApps();
+          if (tab === "apps" && !this.paused()) this.loadApps();
+        },
+        init() {
+          window.addEventListener("hashchange", () => { this.route(); this.afterRoute(); });
+          this.route();
+          this.renderGuide();
+          this.loadOverview();
+          this.loadOverviewApps();
+          this.loadApps();
+          setInterval(() => this.tick(), 4000);
+        },
+        afterRoute() {
+          const tab = location.hash.replace("#", "") || "overview";
+          if (tab === "apps") this.loadApps();
+          if (tab === "overview") { this.loadOverview(); this.loadOverviewApps(); }
+        },
+      };
+      window.App = App;
+      App.init();
     </script>
   </body>
 </html>

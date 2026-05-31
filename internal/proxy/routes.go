@@ -80,7 +80,7 @@ func buildHTTP(apps []api.App, opts Options) (httpApp, tlsApp map[string]any, er
 		"perch-http": map[string]any{
 			"listen":          []any{listen(opts.httpPort())},
 			"automatic_https": map[string]any{"disable": true},
-			"routes":          []any{redirectRoute()},
+			"routes":          []any{redirectRoute(opts)},
 		},
 	}}
 
@@ -201,13 +201,19 @@ func reverseProxyHandler(port int) map[string]any {
 	}
 }
 
-// redirectRoute permanently redirects all plain-HTTP traffic to HTTPS.
-func redirectRoute() map[string]any {
+// redirectRoute permanently redirects all plain-HTTP traffic to HTTPS. In dev
+// mode HTTPS lives on a non-standard port, so the redirect target carries it
+// ({http.request.host} is the hostname without port).
+func redirectRoute(opts Options) map[string]any {
+	loc := "https://{http.request.host}{http.request.uri}"
+	if p := opts.httpsPort(); p != 443 {
+		loc = fmt.Sprintf("https://{http.request.host}:%d{http.request.uri}", p)
+	}
 	return map[string]any{
 		"handle": []any{map[string]any{
 			"handler":     "static_response",
 			"status_code": 308,
-			"headers":     map[string]any{"Location": []any{"https://{http.request.host}{http.request.uri}"}},
+			"headers":     map[string]any{"Location": []any{loc}},
 		}},
 	}
 }

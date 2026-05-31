@@ -8,6 +8,8 @@
 #   perch <anything else>   forwarded to the perch CLI (ls, up, down, logs, …)
 #
 # Binaries are built into $PERCH_HOME/bin so they don't clutter the repo.
+# Building is delegated to bin/build (the canonical builder); run that directly
+# to just rebuild without touching the daemon.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,11 +18,14 @@ BIN="$PERCH_HOME/bin"
 PIDFILE="$PERCH_HOME/perchd.pid"
 LOG="$PERCH_HOME/perchd.log"
 
-build() {
-  mkdir -p "$BIN"
-  echo "building perch + perchd…" >&2
-  ( cd "$REPO" && go build -o "$BIN/perchd" ./cmd/perchd && go build -o "$BIN/perch" ./cmd/perch )
-}
+# Dev mode: run perchd as your user on high ports so it never needs root to bind
+# 80/443. URLs then carry the port (https://name.perch.test:8443) — perch prints
+# and opens them correctly. For clean :443 URLs, export PERCH_HTTPS_PORT=443
+# (and PERCH_HTTP_PORT=80) and run the daemon with privilege.
+export PERCH_HTTP_PORT="${PERCH_HTTP_PORT:-8080}"
+export PERCH_HTTPS_PORT="${PERCH_HTTPS_PORT:-8443}"
+
+build() { "$REPO/bin/build"; }
 
 ensure_built() { [ -x "$BIN/perchd" ] && [ -x "$BIN/perch" ] || build; }
 

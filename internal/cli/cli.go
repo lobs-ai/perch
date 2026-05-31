@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"text/tabwriter"
 
 	"github.com/rafe/perch/internal/api"
@@ -33,6 +34,11 @@ func register(c *command) { commands[c.name] = c }
 // code.
 func Run(args []string) int {
 	if len(args) == 0 {
+		// On a terminal, bare `perch` drops into the interactive menu; piped or
+		// scripted, it prints help (so `perch | …` stays predictable).
+		if isInteractive() {
+			return runCmd(commands["i"], nil)
+		}
 		printHelp()
 		return 0
 	}
@@ -50,7 +56,13 @@ func Run(args []string) int {
 		printHelp()
 		return 2
 	}
-	if err := c.run(args[1:]); err != nil {
+	return runCmd(c, args[1:])
+}
+
+// runCmd runs one command, printing its error (unless already printed) and
+// mapping success/failure to an exit code.
+func runCmd(c *command, args []string) int {
+	if err := c.run(args); err != nil {
 		if !errors.Is(err, errSilent) {
 			fmt.Fprintln(os.Stderr, "error:", err)
 		}
@@ -80,4 +92,16 @@ func printHelp() {
 		fmt.Fprintf(w, "  %s\t%s\n", commands[n].usage, commands[n].summary)
 	}
 	w.Flush()
+	fmt.Println("\nNew here? Run `perch i` for an interactive menu.")
+	fmt.Println("The web dashboard URL is shown by `perch status`.")
+}
+
+// dashboardURL is the owner-only home page URL, carrying the edge HTTPS port
+// when it isn't the standard 443 (dev mode).
+func dashboardURL(httpsPort int) string {
+	u := "https://home." + config.PrivateTLD
+	if httpsPort != 0 && httpsPort != 443 {
+		u += ":" + strconv.Itoa(httpsPort)
+	}
+	return u
 }

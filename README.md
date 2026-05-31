@@ -2,7 +2,7 @@
 
 **Local-first hosting for prototypes.** Drop a project in a folder, run one command, and get a real HTTPS URL with TLS, single sign-on, and secrets injected — without ever touching DNS configs, cert warnings, OAuth client registrations, or `.env` sprawl.
 
-> Status: **design complete, scaffolding next.** Nothing here runs yet. This README is the canonical design; `AGENTS.md` is the working contract for anyone (human or agent) building it.
+> Status: **working.** The spine, secrets, auth, all three reaches (private/tailnet/public), scaffolding, an admin **dashboard**, and an **interactive CLI** are built — see the roadmap at the bottom. This README is the canonical design; `AGENTS.md` is the working contract for anyone (human or agent) building it.
 
 ---
 
@@ -25,6 +25,18 @@ perch start | stop | restart | status [app]
 ```
 
 Subdomain defaults to the directory name. Stacks are autodetected (Node, Python, static, Docker). Zero config gets you a private HTTPS URL; one word changes who can reach it.
+
+## Two ways to drive it
+
+Same control plane, two front doors — use whichever fits the moment.
+
+- **The CLI.** Every capability is a `perch` subcommand. New to it? Run **`perch i`** for an interactive menu: it lists your apps and lets you open, restart, publish, share, view logs, manage tokens, run the doctor, and edit secrets — no flags to memorise. Bare `perch` in a terminal drops straight into that menu. `perch new` prompts for a template when you don't name one.
+- **The dashboard.** perch dogfoods itself: a small admin home page is served at **`https://home.perch.test`** (owner-only, behind your own SSO). It's the same control plane the CLI talks to, with five tabs:
+  - **Overview** — daemon health, how many apps are running, rolled-up traffic, and a setup-readiness summary (which reaches are good to go).
+  - **Apps** — every app with live status and traffic; open/start/stop/restart, edit policy (reach, access, allowlist, reauth), tail logs, issue/revoke service tokens, or bring a new folder online.
+  - **Setup** — the environment doctor, with a copy-paste fix command for anything not yet wired (perch never changes your system for you).
+  - **Secrets** — manage the encrypted keystore (names only on read; values are write-only and never shown back or logged).
+  - **Guide** — the `reach × access` model, a quickstart, and a CLI cheatsheet.
 
 ## Core concept: policy = `reach × access`
 
@@ -100,8 +112,8 @@ secrets = ["openai", "stripe"] # secret scopes injected as env at start
 
 **Two components:**
 
-- **`perch`** — the single CLI. Lifecycle (`start/stop/restart/status`) plus `new`, `up`, `down`, `publish`, `share`, `private`, `secrets`, `token`, `ls`, `logs`, `open`, `doctor`.
-- **`perchd`** — the daemon. Embeds Caddy as a library, so it *is* the proxy and the control plane in one binary: app registry, policy→mechanism compiler, process/Docker supervisor, secrets resolver/injector, Caddy route programmer.
+- **`perch`** — the single CLI. Lifecycle (`start/stop/restart/status`) plus `new`, `up`, `down`, `restart <app>`, `rm`, `publish`, `share`, `private`, `bind`, `secrets`, `token`, `ls`, `logs`, `open`, `doctor`, `backup`, and `i` (interactive menu).
+- **`perchd`** — the daemon. Embeds Caddy as a library, so it *is* the proxy and the control plane in one binary: app registry, policy→mechanism compiler, process/Docker supervisor, secrets resolver/injector, Caddy route programmer, traffic metrics, and the in-process dashboard served at `home.perch.test`.
 
 ## How identity is confirmed
 
@@ -127,13 +139,16 @@ After that, a new site is one `perch up` and at most one word of `reach`/`access
 
 ## Roadmap (v0)
 
-All four pains land in v0, sequenced on a working spine:
+All four pains land in v0, sequenced on a working spine. Through M10 this is **built**:
 
-1. **Spine** — `perch` ↔ `perchd`, registry, autodetect, supervisor, embedded Caddy → **private reach** end-to-end (`cd && perch up → https://name.perch.test`).
-2. **Secrets** — SOPS+age resolution and env injection in the supervisor.
-3. **Auth** — oauth2-proxy + Google OIDC forward-auth + the access model (`me`/`allowlist`/`service-token`/`reauth`).
-4. **Reach** — add `tailnet` (Tailscale), then `public` (cloudflared).
-5. **Scaffold** — `perch new` templates + a shared design kit so prototypes don't start from zero or look generic.
+1. ✅ **Spine** — `perch` ↔ `perchd`, registry, autodetect, supervisor, embedded Caddy → **private reach** end-to-end (`cd && perch up → https://name.perch.test`).
+2. ✅ **Secrets** — SOPS+age resolution and env injection in the supervisor.
+3. ✅ **Auth** — oauth2-proxy + Google OIDC forward-auth + the access model (`me`/`allowlist`/`service-token`/`reauth`).
+4. ✅ **Reach** — `tailnet` (Tailscale) and `public` (cloudflared), plus multi-binding (`perch bind`).
+5. ✅ **Scaffold** — `perch new` templates, pre-wired to the platform.
+6. ✅ **Dashboard & observability** — access-log metrics + the admin home page at `home.perch.test`.
+7. ✅ **Polish** — lazy start, idle-out, reauth, backup/restore.
+8. ✅ **Ease of use** — the multi-tab admin dashboard (Overview/Apps/Setup/Secrets/Guide) and the interactive CLI (`perch i`), so you can drive everything without memorising flags.
 
 ## Built on (not reinvented)
 

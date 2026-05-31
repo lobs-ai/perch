@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -260,7 +261,7 @@ func (c *Control) IdleApps(active map[string]bool, cutoff time.Time) []string {
 		if a.UpdatedAt.After(cutoff) {
 			continue // recently (re)started — give it a grace window
 		}
-		host := strings.TrimPrefix(c.urlFor(a.Name, a.Reach), "https://")
+		host := c.hostOf(a.Name, a.Reach)
 		if !active[host] {
 			idle = append(idle, a.Name)
 		}
@@ -309,12 +310,29 @@ func (c *Control) List() ([]api.App, error) {
 }
 
 // urlFor builds an app's primary URL, using the live tailnet suffix for tailnet
-// reach (config.URLFor only knows the generic ts.net placeholder).
+// reach (config.URLFor only knows the generic ts.net placeholder). In dev mode
+// the local Caddy listens on a non-standard HTTPS port and serves private/tailnet
+// reach directly, so those URLs carry the port; public arrives via the
+// Cloudflare edge on 443, so it never does.
 func (c *Control) urlFor(name, reach string) string {
+	u := config.URLFor(name, reach)
 	if reach == "tailnet" && c.opts.TailnetSuffix != "" {
-		return "https://" + name + "." + c.opts.TailnetSuffix
+		u = "https://" + name + "." + c.opts.TailnetSuffix
 	}
-	return config.URLFor(name, reach)
+	if reach != "public" && c.opts.HTTPSPort != 0 && c.opts.HTTPSPort != 443 {
+		u += ":" + strconv.Itoa(c.opts.HTTPSPort)
+	}
+	return u
+}
+
+// hostOf returns an app's request host without scheme or port, for matching
+// against the metrics aggregator's port-stripped host keys.
+func (c *Control) hostOf(name, reach string) string {
+	host := strings.TrimPrefix(c.urlFor(name, reach), "https://")
+	if i := strings.IndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+	return host
 }
 
 // PatchPolicy applies a policy change (reach/access/allow/reauth) to an app,

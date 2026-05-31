@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# bin/build — the canonical builder for perch. Compiles the two binaries
+# (perch + perchd) into $PERCH_HOME/bin, which is where bin/perch runs them
+# from, so a rebuild here is picked up by the next `bin/perch <cmd>`.
+#
+#   bin/build            build perch + perchd (the binaries bin/perch uses)
+#   bin/build --all      also `go build ./...` — compile every package
+#   bin/build --check    build, then `go vet ./...` and `go test ./...`
+#
+# bin/perch's --build / restart paths delegate here, so build logic lives in
+# exactly one place.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PERCH_HOME="${PERCH_HOME:-$HOME/.perch}"
+BIN="$PERCH_HOME/bin"
+
+mkdir -p "$BIN"
+cd "$REPO"
+
+echo "building perch + perchd → $BIN" >&2
+go build -o "$BIN/perchd" ./cmd/perchd
+go build -o "$BIN/perch"  ./cmd/perch
+
+case "${1:-}" in
+  --all)
+    echo "go build ./… (every package)" >&2
+    go build ./...
+    ;;
+  --check)
+    echo "go vet ./…" >&2
+    go vet ./...
+    echo "go test ./…" >&2
+    go test ./...
+    ;;
+  "" ) ;;
+  * )
+    echo "bin/build: unknown option '$1' (use --all or --check)" >&2
+    exit 2
+    ;;
+esac
+
+echo "ok — built $BIN/perch and $BIN/perchd" >&2

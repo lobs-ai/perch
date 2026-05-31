@@ -72,8 +72,12 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if d.proxy != nil {
 		h.Caddy = d.proxy.Status()
 	}
+	h.HTTPSPort = 443
 	if d.ctrl != nil {
 		h.Apps, h.Running = d.ctrl.counts()
+		if d.ctrl.opts.HTTPSPort != 0 {
+			h.HTTPSPort = d.ctrl.opts.HTTPSPort
+		}
 	}
 	writeJSON(w, http.StatusOK, h)
 }

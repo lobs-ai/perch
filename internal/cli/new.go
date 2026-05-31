@@ -21,6 +21,7 @@ func init() {
 
 func cmdNew(args []string) error {
 	tmpl := "node"
+	tmplSet := false
 	var name string
 	for i := 0; i < len(args); i++ {
 		switch {
@@ -30,10 +31,10 @@ func cmdNew(args []string) error {
 			if i+1 >= len(args) {
 				return fmt.Errorf("--template needs a value")
 			}
-			tmpl = args[i+1]
+			tmpl, tmplSet = args[i+1], true
 			i++
 		case strings.HasPrefix(args[i], "--template="):
-			tmpl = strings.TrimPrefix(args[i], "--template=")
+			tmpl, tmplSet = strings.TrimPrefix(args[i], "--template="), true
 		case name == "":
 			name = args[i]
 		default:
@@ -42,6 +43,10 @@ func cmdNew(args []string) error {
 	}
 	if name == "" {
 		return fmt.Errorf("usage: perch new <name> [--template node|static|go|fastapi]")
+	}
+	// On a terminal, offer the template list instead of silently defaulting.
+	if !tmplSet && isInteractive() {
+		tmpl = pickTemplate(tmpl)
 	}
 	clean := policy.SanitizeName(name)
 	if clean == "" {
@@ -88,6 +93,19 @@ func listTemplates() error {
 func listTemplatesErr(bad string) error {
 	names, _ := scaffold.List()
 	return fmt.Errorf("unknown template %q (have: %s)", bad, strings.Join(names, ", "))
+}
+
+// pickTemplate prompts for a template from the available set, falling back to
+// def if the listing fails or the choice is empty.
+func pickTemplate(def string) string {
+	names, err := scaffold.List()
+	if err != nil || len(names) == 0 {
+		return def
+	}
+	if i := choose("Template:", names); i >= 0 {
+		return names[i]
+	}
+	return def
 }
 
 // policyPrivateTLD returns the private TLD for display in scaffolded URLs.
